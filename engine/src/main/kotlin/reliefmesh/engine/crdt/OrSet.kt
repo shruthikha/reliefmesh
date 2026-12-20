@@ -1,5 +1,6 @@
 package reliefmesh.engine.crdt
 
+import kotlinx.serialization.Serializable
 import reliefmesh.engine.clock.HlcTimestamp
 import reliefmesh.engine.clock.HybridLogicalClock
 
@@ -22,7 +23,10 @@ import reliefmesh.engine.clock.HybridLogicalClock
  * phone (design rule 7).
  *
  * Immutable: add, remove and merge return a new set.
+ *
+ * Serialized by [OrSetSerializer], which re-checks the invariants on decode.
  */
+@Serializable(with = OrSetSerializer::class)
 class OrSet<E : Comparable<E>> private constructor(
     /** element -> its live tags. Sorted by element; tag sets sorted. */
     private val adds: Map<E, Set<HlcTimestamp>>,
@@ -69,8 +73,21 @@ class OrSet<E : Comparable<E>> private constructor(
 
     override fun toString(): String = "OrSet(adds=$adds, tombstones=$tombstones)"
 
+    /** The raw parts, for the serializer only. */
+    internal val addsForSerialization: Map<E, Set<HlcTimestamp>> get() = adds
+    internal val tombstonesForSerialization: Set<HlcTimestamp> get() = tombstones
+
     companion object {
         fun <E : Comparable<E>> empty(): OrSet<E> = OrSet(sortedMapOf(), sortedSetOf())
+
+        /**
+         * Rebuild a set from decoded parts. Goes through [build], so bytes from
+         * another phone are checked and put into canonical form like any merge.
+         */
+        internal fun <E : Comparable<E>> fromParts(
+            adds: Map<E, Set<HlcTimestamp>>,
+            tombstones: Set<HlcTimestamp>,
+        ): OrSet<E> = build(adds, tombstones)
 
         /** Put any adds/tombstones into canonical form, checking the tag invariant. */
         private fun <E : Comparable<E>> build(

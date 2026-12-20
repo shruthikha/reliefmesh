@@ -1,5 +1,7 @@
 package reliefmesh.engine.crdt
 
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.protobuf.ProtoNumber
 import reliefmesh.engine.clock.HlcTimestamp
 import reliefmesh.engine.clock.HybridLogicalClock
 
@@ -21,9 +23,10 @@ import reliefmesh.engine.clock.HybridLogicalClock
  * phones different. So two registers with equal timestamps but different
  * values can only come from a bug or a forged record, and merge() refuses them.
  */
+@Serializable
 data class LwwRegister<T>(
-    val value: T,
-    val timestamp: HlcTimestamp,
+    @ProtoNumber(1) val value: T,
+    @ProtoNumber(2) val timestamp: HlcTimestamp,
 ) {
     /** Combine with another phone's copy of the same field. The later write wins. */
     fun merge(other: LwwRegister<T>): LwwRegister<T> {

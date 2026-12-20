@@ -1,5 +1,8 @@
 package reliefmesh.engine.clock
 
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.protobuf.ProtoNumber
+
 /**
  * One Hybrid Logical Clock timestamp: (wall time, counter, node id).
  *
@@ -11,11 +14,15 @@ package reliefmesh.engine.clock
  *
  * This gives a *total order*: for any two timestamps, one is clearly bigger.
  * That is what lets "the later edit wins" pick the same winner on every phone.
+ *
+ * The @ProtoNumber values identify each field in the Protobuf bytes (ADR-005).
+ * Never change or reuse them: phones running older app versions rely on them.
  */
+@Serializable
 data class HlcTimestamp(
-    val wallMillis: Long,
-    val counter: Int,
-    val nodeId: String,
+    @ProtoNumber(1) val wallMillis: Long,
+    @ProtoNumber(2) val counter: Int,
+    @ProtoNumber(3) val nodeId: String,
 ) : Comparable<HlcTimestamp> {
 
     init {

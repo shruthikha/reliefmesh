@@ -82,8 +82,8 @@ Not set up yet: `simulator` module (Phase 2), ktlint/detekt.
   - [x] 1.2 `Clock` interface + Hybrid Logical Clock (HLC)
   - [x] 1.3 LWW-register CRDT + property tests (3 merge laws)
   - [x] 1.4 OR-set CRDT + property tests
-  - [ ] 1.5 Record types (missing person, rescue request, resource point), under 1 KB  <- current step
-  - [ ] 1.6 Version vectors
+  - [x] 1.5 Record types (missing person, rescue request, resource point), under 1 KB
+  - [ ] 1.6 Version vectors  <- current step
   - [ ] 1.7 Delta sync over a `Transport` interface (SOS first)
   - [ ] 1.8 Ed25519 signatures (reject unsigned, forged, replayed)
   - [ ] 1.9 Phase gate: random edits on 3 replicas converge
