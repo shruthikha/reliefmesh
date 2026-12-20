@@ -15,3 +15,4 @@ dependencyResolutionManagement {
 }
 
 include(":engine")
+include(":simulator")
