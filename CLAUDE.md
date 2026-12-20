@@ -91,6 +91,14 @@ If tests fail with NoClassDefFoundError, run `./gradlew clean`.
   - PHASE 1 COMPLETE. Next: Phase 2, simulator.
 - [ ] Phase 2, weeks 3-5: simulator (1,000 phones, mobility, link failures, worker pool, metrics)
       Gate: 500 phones agree within 30 s, zero lost records
+  - [x] 2.1 Discrete-event scheduler + virtual clock (ADR-009)
+  - [ ] 2.2 Phones and links: each phone wraps a `Replica`; links carry `Transport` messages with simulated latency, delivered through the scheduler
+  - [ ] 2.3 Mobility: phones move on a seeded random walk in a zone; distance decides which links exist
+  - [ ] 2.4 Link and phone failures: seeded drops and outages; ADR-007 resend loses no records
+  - [ ] 2.5 Priority send queue: one shared outgoing queue per phone, SOS first (design rule 6)
+  - [ ] 2.6 Worker pool: engine merges run on workers; results applied in a fixed order to stay deterministic
+  - [ ] 2.7 Metrics: convergence time, bytes sent, lost and duplicated records, written as CSV to `docs/bench/`
+  - [ ] 2.8 500-phone gate: all phones agree within 30 s of the last edit, zero lost records
 - [ ] Phase 3, weeks 6-8: Android app (Nearby Connections, priority queue, 3 screens)
       Gate: 4 real phones sync with internet off
 - [ ] Phase 4, weeks 9-10: cloud bridge + dashboard (Terraform)
