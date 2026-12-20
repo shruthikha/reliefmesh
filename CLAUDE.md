@@ -61,6 +61,8 @@ the code, and keep the code readable over clever.
 On Windows use `gradlew.bat` in PowerShell/cmd, or `./gradlew` in Git Bash.
 Library and plugin versions live in `gradle/libs.versions.toml` (see ADR-001).
 Not set up yet: `simulator` module (Phase 2), ktlint/detekt.
+The repo sits in OneDrive, which breaks Gradle file watching: `org.gradle.vfs.watch=false`
+is set in gradle.properties. If tests fail with NoClassDefFoundError, run `./gradlew clean`.
 
 (Update this section as commands change.)
 
@@ -84,8 +86,8 @@ Not set up yet: `simulator` module (Phase 2), ktlint/detekt.
   - [x] 1.4 OR-set CRDT + property tests
   - [x] 1.5 Record types (missing person, rescue request, resource point), under 1 KB
   - [x] 1.6 Version vectors
-  - [ ] 1.7 Delta sync over a `Transport` interface (SOS first)  <- current step
-  - [ ] 1.8 Ed25519 signatures (reject unsigned, forged, replayed)
+  - [x] 1.7 Delta sync over a `Transport` interface (SOS first)
+  - [ ] 1.8 Ed25519 signatures (reject unsigned, forged, replayed)  <- current step
   - [ ] 1.9 Phase gate: random edits on 3 replicas converge
 - [ ] Phase 2, weeks 3-5: simulator (1,000 phones, mobility, link failures, worker pool, metrics)
       Gate: 500 phones agree within 30 s, zero lost records
