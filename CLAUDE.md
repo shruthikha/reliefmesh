@@ -60,7 +60,7 @@ the code, and keep the code readable over clever.
 
 On Windows use `gradlew.bat` in PowerShell/cmd, or `./gradlew` in Git Bash.
 Library and plugin versions live in `gradle/libs.versions.toml` (see ADR-001).
-Not set up yet: `simulator` module (Phase 2), ktlint/detekt.
+Not set up yet: ktlint/detekt. The `simulator` module exists (Phase 2 step 1: scheduler, ADR-009).
 If tests fail with NoClassDefFoundError, run `./gradlew clean`.
 
 (Update this section as commands change.)
