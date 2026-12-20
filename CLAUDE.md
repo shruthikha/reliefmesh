@@ -88,8 +88,8 @@ is set in gradle.properties. If tests fail with NoClassDefFoundError, run `./gra
   - [x] 1.6 Version vectors
   - [x] 1.7 Delta sync over a `Transport` interface (SOS first)
   - [x] 1.8 Ed25519 signatures (reject unsigned, forged, replayed)  (ADR-008)
-  - Next: 1.9 phase gate (3-replica convergence check)
-  - [ ] 1.9 Phase gate: random edits on 3 replicas converge
+  - [x] 1.9 Phase gate: random edits on 3 replicas converge (Phase1GateTest; 200 histories, all converge)
+  - PHASE 1 COMPLETE. Next: Phase 2, simulator.
 - [ ] Phase 2, weeks 3-5: simulator (1,000 phones, mobility, link failures, worker pool, metrics)
       Gate: 500 phones agree within 30 s, zero lost records
 - [ ] Phase 3, weeks 6-8: Android app (Nearby Connections, priority queue, 3 screens)
