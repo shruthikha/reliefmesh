@@ -94,7 +94,7 @@ If tests fail with NoClassDefFoundError, run `./gradlew clean`.
   - [x] 2.1 Discrete-event scheduler + virtual clock (ADR-009)
   - [x] 2.2 Phones and links: each phone wraps a `Replica`; links carry `Transport` messages with simulated latency, delivered through the scheduler (ADR-010)
   - [x] 2.3 Mobility: phones move on a seeded random walk in a zone; distance decides which links exist (ADR-011)
-  - [ ] 2.4 Link and phone failures: seeded drops and outages; ADR-007 resend loses no records
+  - [x] 2.4 Link and phone failures: seeded drops and outages; ADR-007 resend loses no records (ADR-012)
   - [ ] 2.5 Priority send queue: one shared outgoing queue per phone, SOS first (design rule 6)
   - [ ] 2.6 Worker pool: engine merges run on workers; results applied in a fixed order to stay deterministic
   - [ ] 2.7 Metrics: convergence time, bytes sent, lost and duplicated records, written as CSV to `docs/bench/`

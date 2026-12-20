@@ -55,11 +55,27 @@ class Mobility(
     private val stepMillis: Long = 1_000,
     minSpeedMetresPerSecond: Double = 0.5,
     maxSpeedMetresPerSecond: Double = 1.5,
+    private val faults: LinkFaults = LinkFaults.NONE,
+    /** Chance, at each step, that an online phone switches off. */
+    private val outageChancePerStep: Double = 0.0,
+    /** How many steps an outage lasts, picked at random from this range. */
+    private val outageSteps: IntRange = 1..1,
 ) {
     init {
         require(radioRangeMeters >= 0) { "radio range must not be negative" }
         require(stepMillis > 0) { "step must be positive" }
+        require(outageChancePerStep in 0.0..1.0) { "outage chance must be between 0 and 1" }
+        require(!outageSteps.isEmpty() && outageSteps.first >= 1) { "outages must last at least one step" }
     }
+
+    /** Outage draws, seeded separately from the walks so walks do not change with outage settings. */
+    private val outageRandom = Random(seed * 7_919L + 17)
+
+    /** Steps each phone stays offline for, by index; zero means online. */
+    private val offlineStepsLeft = IntArray(phones.size)
+
+    /** Once false, no tick runs again and no new links start. Links already open run until they end. */
+    private var running = true
 
     private val walkers: List<Walker> = phones.map { phone ->
         Walker(
@@ -88,21 +104,41 @@ class Mobility(
         scheduler.after(stepMillis) { tick() }
     }
 
+    /** Stops the ticks. Links already open run until they end; none new start. */
+    fun stop() {
+        running = false
+    }
+
     private fun tick() {
+        if (!running) return
         phones.forEachIndexed { i, phone -> phone.position = walkers[i].next(phone.position) }
+        updateOutages()
         updateLinks()
         scheduler.after(stepMillis) { tick() }
+    }
+
+    /** Phones that are online may switch off for a few steps; offline phones come back when their time is up. */
+    private fun updateOutages() {
+        for (i in phones.indices) {
+            if (offlineStepsLeft[i] > 0) {
+                offlineStepsLeft[i]--
+            } else if (outageRandom.nextDouble() < outageChancePerStep) {
+                offlineStepsLeft[i] = outageSteps.random(outageRandom)
+            }
+            phones[i].online = offlineStepsLeft[i] == 0
+        }
     }
 
     private fun updateLinks() {
         val rangeSquared = radioRangeMeters * radioRangeMeters
         for (i in phones.indices) {
             for (j in i + 1 until phones.size) {
-                val inRange = phones[i].position.distanceSquaredTo(phones[j].position) <= rangeSquared
+                val usable = phones[i].online && phones[j].online &&
+                    phones[i].position.distanceSquaredTo(phones[j].position) <= rangeSquared
                 val link = links[i][j]
-                if (inRange) {
+                if (usable) {
                     if (link == null || !link.isOpen) {
-                        links[i][j] = SimLink(scheduler, phones[i], phones[j], latency).also { it.start() }
+                        links[i][j] = SimLink(scheduler, phones[i], phones[j], latency, faults).also { it.start() }
                     }
                 } else if (link != null) {
                     link.close()
