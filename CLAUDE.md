@@ -83,8 +83,8 @@ Not set up yet: `simulator` module (Phase 2), ktlint/detekt.
   - [x] 1.3 LWW-register CRDT + property tests (3 merge laws)
   - [x] 1.4 OR-set CRDT + property tests
   - [x] 1.5 Record types (missing person, rescue request, resource point), under 1 KB
-  - [ ] 1.6 Version vectors  <- current step
-  - [ ] 1.7 Delta sync over a `Transport` interface (SOS first)
+  - [x] 1.6 Version vectors
+  - [ ] 1.7 Delta sync over a `Transport` interface (SOS first)  <- current step
   - [ ] 1.8 Ed25519 signatures (reject unsigned, forged, replayed)
   - [ ] 1.9 Phase gate: random edits on 3 replicas converge
 - [ ] Phase 2, weeks 3-5: simulator (1,000 phones, mobility, link failures, worker pool, metrics)

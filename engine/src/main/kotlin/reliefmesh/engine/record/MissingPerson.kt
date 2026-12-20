@@ -5,6 +5,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoNumber
 import reliefmesh.engine.clock.HybridLogicalClock
 import reliefmesh.engine.crdt.LwwRegister
+import reliefmesh.engine.version.VersionVector
 
 /**
  * A person someone is looking for.
@@ -25,6 +26,16 @@ data class MissingPerson(
 ) : Record {
 
     override val priority: Priority get() = Priority.NORMAL
+
+    override val version: VersionVector
+        get() = VersionVector.of(
+            id.createdAt,
+            name.timestamp,
+            age.timestamp,
+            description.timestamp,
+            lastSeen.timestamp,
+            status.timestamp,
+        )
 
     fun merge(other: MissingPerson): MissingPerson {
         requireSameRecord(this, other)

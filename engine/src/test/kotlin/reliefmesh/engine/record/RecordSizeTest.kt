@@ -62,7 +62,7 @@ class RecordSizeTest {
         var cycles = 0
         while (RecordCodec.sizeOf(sos) <= limit) {
             clock.advance(60_000)
-            sos = sos.copy(needs = sos.needs.add("insulin", phone).remove("insulin"))
+            sos = sos.copy(needs = sos.needs.add("insulin", phone).remove("insulin", phone))
             cycles++
         }
         val perTombstone = (RecordCodec.sizeOf(sos) - start) / cycles.toDouble()

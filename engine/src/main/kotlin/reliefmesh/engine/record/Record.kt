@@ -1,6 +1,7 @@
 package reliefmesh.engine.record
 
 import kotlinx.serialization.Serializable
+import reliefmesh.engine.version.VersionVector
 
 /**
  * Something phones share: a rescue request, missing person or resource point.
@@ -18,6 +19,13 @@ sealed interface Record {
 
     /** Send order during sync: SOS records always go first (design rule 3). */
     val priority: Priority
+
+    /**
+     * The newest edit from each phone found inside this record. Computed from
+     * the timestamps the record already holds, so no edit can forget to update
+     * it (ADR-006). Not stored or sent: it is recomputed whenever needed.
+     */
+    val version: VersionVector
 
     /**
      * Merge with another copy of the same record, when the caller only knows

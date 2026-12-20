@@ -6,6 +6,7 @@ import kotlinx.serialization.protobuf.ProtoNumber
 import reliefmesh.engine.clock.HybridLogicalClock
 import reliefmesh.engine.crdt.LwwRegister
 import reliefmesh.engine.crdt.OrSet
+import reliefmesh.engine.version.VersionVector
 
 /**
  * An SOS: people who need rescuing at a location. Always sent first.
@@ -26,6 +27,12 @@ data class RescueRequest(
 ) : Record {
 
     override val priority: Priority get() = Priority.SOS
+
+    override val version: VersionVector
+        get() = VersionVector.of(
+            listOf(id.createdAt, location.timestamp, peopleCount.timestamp, status.timestamp, note.timestamp) +
+                needs.timestamps,
+        )
 
     fun merge(other: RescueRequest): RescueRequest {
         requireSameRecord(this, other)

@@ -39,9 +39,16 @@ data class LwwRegister<T>(
         }
     }
 
-    /** A local edit: the new value, stamped with a fresh timestamp from [clock]. */
+    /**
+     * A local edit: the new value, stamped with a fresh timestamp from [clock].
+     *
+     * The clock first *receives* the current timestamp, so the new timestamp is
+     * always bigger than the one it replaces. Without that, a phone whose clock
+     * had not yet seen the current write would stamp an older timestamp, and
+     * its edit would silently lose at the next merge.
+     */
     fun set(newValue: T, clock: HybridLogicalClock): LwwRegister<T> =
-        LwwRegister(newValue, clock.now())
+        LwwRegister(newValue, clock.receive(timestamp))
 
     companion object {
         /** The first write of a field. */

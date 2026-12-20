@@ -6,6 +6,7 @@ import kotlinx.serialization.protobuf.ProtoNumber
 import reliefmesh.engine.clock.HybridLogicalClock
 import reliefmesh.engine.crdt.LwwRegister
 import reliefmesh.engine.crdt.OrSet
+import reliefmesh.engine.version.VersionVector
 
 /**
  * A place offering help: water, food, shelter or medical care.
@@ -25,6 +26,12 @@ data class ResourcePoint(
 ) : Record {
 
     override val priority: Priority get() = Priority.NORMAL
+
+    override val version: VersionVector
+        get() = VersionVector.of(
+            listOf(id.createdAt, kind.timestamp, name.timestamp, location.timestamp, open.timestamp) +
+                supplies.timestamps,
+        )
 
     fun merge(other: ResourcePoint): ResourcePoint {
         requireSameRecord(this, other)

@@ -20,7 +20,7 @@ class OrSetTest {
         val added = OrSet.empty<String>().add("water", phoneA)
         assertTrue("water" in added)
 
-        val removed = added.remove("water")
+        val removed = added.remove("water", phoneA)
         assertFalse("water" in removed)
         assertEquals(1, removed.tombstoneCount)
     }
@@ -28,7 +28,7 @@ class OrSetTest {
     @Test
     fun `removing a missing element changes nothing`() {
         val set = OrSet.empty<String>().add("water", phoneA)
-        assertSame(set, set.remove("insulin"))
+        assertSame(set, set.remove("insulin", phoneA))
     }
 
     @Test
@@ -42,7 +42,7 @@ class OrSetTest {
     @Test
     fun `no zombie - a removed element does not come back from an older copy`() {
         val shared = OrSet.empty<String>().add("water", phoneB).add("blankets", phoneB)
-        val onA = shared.remove("water") // A saw water's tag, then removed it
+        val onA = shared.remove("water", phoneA) // A saw water's tag, then removed it
         val onB = shared // B still has the old copy
 
         assertEquals(setOf("blankets"), onA.merge(onB).elements)
@@ -52,7 +52,7 @@ class OrSetTest {
     @Test
     fun `add wins - a concurrent re-add survives a remove that never saw it`() {
         val shared = OrSet.empty<String>().add("water", phoneB)
-        val onA = shared.remove("water") // removes only the old tag
+        val onA = shared.remove("water", phoneA) // removes only the old tag
         val onB = shared.add("water", phoneB) // new delivery: a second, new tag
 
         assertTrue("water" in onA.merge(onB))
@@ -61,7 +61,7 @@ class OrSetTest {
 
     @Test
     fun `an element can be added again after it was removed`() {
-        val set = OrSet.empty<String>().add("water", phoneA).remove("water").add("water", phoneA)
+        val set = OrSet.empty<String>().add("water", phoneA).remove("water", phoneA).add("water", phoneA)
         assertTrue("water" in set)
     }
 

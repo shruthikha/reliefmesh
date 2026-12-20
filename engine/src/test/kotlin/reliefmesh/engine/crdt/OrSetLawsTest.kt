@@ -51,7 +51,7 @@ class OrSetLawsTest {
             clock.advance((i % 2).toLong()) // time sometimes stands still: counter ties
             when (op) {
                 is Op.Add -> sets[op.phone] = sets[op.phone].add(op.item, hlcs[op.phone])
-                is Op.Remove -> sets[op.phone] = sets[op.phone].remove(op.item)
+                is Op.Remove -> sets[op.phone] = sets[op.phone].remove(op.item, hlcs[op.phone])
                 is Op.Sync -> sets[op.to] = sets[op.to].merge(sets[op.from])
             }
         }

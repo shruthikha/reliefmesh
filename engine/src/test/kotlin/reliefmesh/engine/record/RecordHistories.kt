@@ -34,7 +34,7 @@ sealed interface Step<T> {
 }
 
 const val PHONES = 3
-private val phoneIds = listOf("pA", "pB", "pC")
+val PHONE_IDS = listOf("pA", "pB", "pC")
 
 /** Random final states of the 3 phones' copies of one record. */
 fun <T> phoneHistories(
@@ -52,7 +52,7 @@ fun <T> phoneHistories(
 
 private fun <T> replay(steps: List<Step<T>>, create: (HybridLogicalClock) -> T, merge: (T, T) -> T): List<T> {
     val clock = FakeClock(1_800_000_000_000) // around 2027, so timestamps have realistic size
-    val hlcs = phoneIds.map { HybridLogicalClock(clock, it) }
+    val hlcs = PHONE_IDS.map { HybridLogicalClock(clock, it) }
     val original = create(hlcs[0])
     val copies = MutableList(PHONES) { original }
 

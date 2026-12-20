@@ -7,6 +7,7 @@ import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.protobuf.ProtoNumber
 import reliefmesh.engine.clock.HlcTimestamp
+import reliefmesh.engine.version.VersionVector
 
 /**
  * Turns an [OrSet] into bytes and back.
@@ -32,6 +33,7 @@ class OrSetSerializer<E : Comparable<E>>(
         val surrogate = OrSetSurrogate(
             entries = value.addsForSerialization.map { (element, tags) -> OrSetEntry(element, tags.toList()) },
             tombstones = value.tombstonesForSerialization.toList(),
+            removals = value.removalsForSerialization,
         )
         encoder.encodeSerializableValue(surrogateSerializer, surrogate)
     }
@@ -40,7 +42,7 @@ class OrSetSerializer<E : Comparable<E>>(
         val surrogate = decoder.decodeSerializableValue(surrogateSerializer)
         val adds = surrogate.entries.associate { it.element to it.tags.toSet() }
         require(adds.size == surrogate.entries.size) { "Duplicate element in encoded OR-set" }
-        return OrSet.fromParts(adds, surrogate.tombstones.toSet())
+        return OrSet.fromParts(adds, surrogate.tombstones.toSet(), surrogate.removals)
     }
 }
 
@@ -49,6 +51,7 @@ class OrSetSerializer<E : Comparable<E>>(
 internal class OrSetSurrogate<E>(
     @ProtoNumber(1) val entries: List<OrSetEntry<E>>,
     @ProtoNumber(2) val tombstones: List<HlcTimestamp>,
+    @ProtoNumber(3) val removals: VersionVector,
 )
 
 /** One element with its live tags. */
