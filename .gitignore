@@ -1,0 +1,46 @@
+# Gradle
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# Kotlin
+.kotlin/
+*.class
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+*.ipr
+*.iws
+out/
+captures/
+.externalNativeBuild/
+.cxx/
+.navigation/
+
+# Local config (machine-specific, may hold secrets)
+local.properties
+*.keystore
+*.jks
+google-services.json
+secrets.properties
+.env
+
+# Android build outputs
+*.apk
+*.aab
+*.ap_
+*.dex
+release/
+/app/release/
+
+# Logs
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Claude Code local settings
+.claude/settings.local.json

@@ -1,0 +1,83 @@
+# ReliefMesh
+
+Offline-first disaster mesh. Android phones sync shared records (missing persons,
+rescue requests, resource points) phone-to-phone with no internet, using CRDTs.
+Any phone that finds signal syncs the zone's state to AWS. A deterministic
+simulator proves the protocol on 1,000+ virtual phones.
+
+This is a learning + portfolio project. The owner is a student learning
+distributed systems and concurrency. When you implement a core concept
+(CRDT merge, hybrid logical clock, version vectors, delta sync, priority queue,
+simulator scheduler), explain the idea and the trade-offs briefly before writing
+the code, and keep the code readable over clever.
+
+## Repo layout (Gradle multi-module, Kotlin)
+
+- `engine/`     Pure Kotlin/JVM library. The sync engine. NO Android, NO AWS,
+                NO wall clock, NO real threads inside merge logic.
+- `simulator/`  JVM app. Discrete-event simulator that runs `engine` for N
+                virtual phones. Seeded and deterministic.
+- `android/`    Android app. Uses `engine` + Google Nearby Connections (P2P_CLUSTER).
+- `cloud/`      AWS Lambda handlers (Kotlin/JVM) reusing `engine` to merge uploads.
+- `dashboard/`  Static coordinator site (plain HTML/JS or small React), hosted on S3.
+- `infra/`      Terraform for API Gateway, Lambda, DynamoDB, S3.
+- `docs/adr/`   One markdown file per architecture decision (ADR-001 ...).
+- `docs/bench/` Benchmark reports with charts.
+
+## Core design rules (do not break these)
+
+1. All shared data are CRDTs: LWW-register per field, OR-set for collections.
+   merge() must be commutative, associative and idempotent. Every CRDT gets
+   property-based tests for these three laws.
+2. Timestamps come from a Hybrid Logical Clock (HLC). Engine code never calls
+   System.currentTimeMillis() directly; time is injected through a Clock interface
+   so the simulator can control it.
+3. Sync is delta-based: peers exchange version vectors (writer devices only),
+   then send only missing records. SOS records always go first.
+4. Every record is signed with the creating device's Ed25519 key. Unsigned,
+   forged or replayed records are rejected.
+5. The engine has no I/O. Transport (Nearby Connections, simulator links, HTTP)
+   sits behind a `Transport` interface.
+6. Local storage has a single writer thread. Each link gets its own thread;
+   all outgoing messages go through one shared priority send queue.
+7. The simulator must be fully deterministic: same seed => same run, byte for
+   byte. No HashMap iteration order dependence, no unseeded Random.
+
+## Non-functional targets (benchmarks must measure these)
+
+- 500 simulated phones converge within 30 s of the last edit
+- Zero lost and zero duplicated records across 10,000 random failures
+- SOS arrives before normal messages queued at the same time, over 5 hops
+- One record under 1 KB; Nearby byte payloads are capped at 32 KB
+- Cloud stays inside AWS always-free limits
+
+## Commands
+
+- Build everything:      `./gradlew build`
+- Engine tests:          `./gradlew :engine:test`
+- Run simulator:         `./gradlew :simulator:run --args="--phones 500 --seed 42"`
+- Format/lint:           `./gradlew ktlintFormat detekt`
+
+(Update this section as commands change.)
+
+## Working style
+
+- Plan before large changes; show the plan first.
+- Write or update tests with every change; run them before saying a task is done.
+- Small commits with clear messages, one concept per commit.
+- New design decision => add an ADR in `docs/adr/` (context, options, decision, consequences).
+- Never commit secrets, AWS keys or keystore files. Use `.gitignore`.
+- Never create AWS resources outside Terraform. Anything that bills
+  (NAT gateways, always-on EC2) needs the owner's explicit OK.
+
+## Roadmap (current phase marked)
+
+- [ ] Phase 1, weeks 1-2: engine core (CRDTs, HLC, version vectors, delta sync, signatures)
+      Gate: random edits on 3 replicas always converge (property tests)
+- [ ] Phase 2, weeks 3-5: simulator (1,000 phones, mobility, link failures, worker pool, metrics)
+      Gate: 500 phones agree within 30 s, zero lost records
+- [ ] Phase 3, weeks 6-8: Android app (Nearby Connections, priority queue, 3 screens)
+      Gate: 4 real phones sync with internet off
+- [ ] Phase 4, weeks 9-10: cloud bridge + dashboard (Terraform)
+      Gate: an offline edit reaches the dashboard once any phone gets signal
+- [ ] Phase 5, weeks 11-12: benchmarks, demo video, write-up, launch
