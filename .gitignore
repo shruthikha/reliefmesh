@@ -7,6 +7,13 @@ build/
 .kotlin/
 *.class
 
+# VS Code / Eclipse Java tooling (compiles its own copy into bin/)
+bin/
+.project
+.classpath
+.settings/
+.vscode/
+
 # Android Studio / IntelliJ
 .idea/
 *.iml
