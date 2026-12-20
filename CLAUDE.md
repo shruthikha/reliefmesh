@@ -79,8 +79,8 @@ Not set up yet: `simulator` module (Phase 2), ktlint/detekt.
 - [ ] Phase 1, weeks 1-2: engine core (CRDTs, HLC, version vectors, delta sync, signatures)
       Gate: random edits on 3 replicas always converge (property tests)
   - [x] 1.1 Project skeleton: Gradle build, `engine` module, first passing test
-  - [ ] 1.2 `Clock` interface + Hybrid Logical Clock (HLC)  <- current step
-  - [ ] 1.3 LWW-register CRDT + property tests (3 merge laws)
+  - [x] 1.2 `Clock` interface + Hybrid Logical Clock (HLC)
+  - [ ] 1.3 LWW-register CRDT + property tests (3 merge laws)  <- current step
   - [ ] 1.4 OR-set CRDT + property tests
   - [ ] 1.5 Record types (missing person, rescue request, resource point), under 1 KB
   - [ ] 1.6 Version vectors
