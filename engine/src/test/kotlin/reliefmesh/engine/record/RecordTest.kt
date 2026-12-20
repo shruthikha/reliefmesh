@@ -5,13 +5,12 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import reliefmesh.engine.clock.FakeClock
-import reliefmesh.engine.clock.HybridLogicalClock
 
 /** Example-based tests for record behaviour. */
 class RecordTest {
     private val clock = FakeClock(1_800_000_000_000)
-    private val phoneA = HybridLogicalClock(clock, "pA")
-    private val phoneB = HybridLogicalClock(clock, "pB")
+    private val phoneA = phoneAuthor(0, clock)
+    private val phoneB = phoneAuthor(1, clock)
     private val home = Location.ofDegrees(14.5995, 120.9842)
     private val shelter = Location.ofDegrees(14.6091, 121.0223)
 
@@ -20,8 +19,8 @@ class RecordTest {
         val maria = MissingPerson.create(phoneA, "Maria Lopez", home, age = 34)
         clock.advance(10)
 
-        val onA = maria.copy(status = maria.status.set(PersonStatus.FOUND_SAFE, phoneA))
-        val onB = maria.copy(lastSeen = maria.lastSeen.set(shelter, phoneB))
+        val onA = maria.withStatus(PersonStatus.FOUND_SAFE, phoneA)
+        val onB = maria.withLastSeen(shelter, phoneB)
 
         val merged = onA.merge(onB)
         assertEquals(PersonStatus.FOUND_SAFE, merged.status.value)
@@ -33,8 +32,8 @@ class RecordTest {
     fun `needs added on two phones are both kept`() {
         val sos = RescueRequest.create(phoneA, home, peopleCount = 3, needs = listOf("water"))
 
-        val onA = sos.copy(needs = sos.needs.add("insulin", phoneA))
-        val onB = sos.copy(needs = sos.needs.add("stretcher", phoneB))
+        val onA = sos.withNeed("insulin", phoneA)
+        val onB = sos.withNeed("stretcher", phoneB)
 
         assertEquals(setOf("insulin", "stretcher", "water"), onA.merge(onB).needs.elements)
     }
@@ -49,7 +48,7 @@ class RecordTest {
     @Test
     fun `the record id is the creation timestamp and names the creator`() {
         val sos = RescueRequest.create(phoneB, home, 1)
-        assertEquals("pB", sos.id.creator)
+        assertEquals(phoneB.nodeId, sos.id.creator)
         assertEquals(sos.id.createdAt, sos.status.timestamp)
     }
 
@@ -70,7 +69,7 @@ class RecordTest {
     @Test
     fun `merging two record types with the same id is refused`() {
         val sos = RescueRequest.create(phoneA, home, 1)
-        val forged = MissingPerson.create(HybridLogicalClock(FakeClock(1_800_000_000_000), "pA"), "X", home)
+        val forged = MissingPerson.create(phoneAuthor(0, FakeClock(1_800_000_000_000)), "X", home)
         assertEquals(sos.id, forged.id) // same timestamp, crafted on purpose
 
         assertThrows<RecordMismatchException> { sos.mergeWith(forged) }

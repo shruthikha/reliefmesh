@@ -8,11 +8,14 @@ import kotlinx.serialization.serializer
  *
  * The bytes say which kind of record it is, so [decode] gives back the right
  * class. Encoding is canonical: the same record always gives the same bytes
- * (OR-sets are sorted), which signatures rely on in step 1.8.
+ * (OR-sets are sorted). Decoding does NOT check signatures; call Record.verify.
  */
 object RecordCodec {
-    /** Target size of one encoded record (CLAUDE.md non-functional targets). */
-    const val MAX_RECORD_BYTES = 1024
+    /**
+     * Target size of one encoded record (CLAUDE.md non-functional targets).
+     * Raised from 1 KB to 2 KB when every edit became signed (ADR-008).
+     */
+    const val MAX_RECORD_BYTES = 2048
 
     private val recordSerializer = serializer<Record>()
 

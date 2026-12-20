@@ -5,13 +5,15 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoBuf
 import kotlinx.serialization.protobuf.ProtoNumber
 import kotlinx.serialization.serializer
+import reliefmesh.engine.crypto.PhoneKey
 import reliefmesh.engine.version.VersionVector
 
 /**
  * The three messages of the sync conversation (ADR-007):
  *
  *     Hello(summary)  ->  "this is everything I have seen"
- *     Records(...)    ->  records the other side is missing, SOS first
+ *     Records(...)    ->  records the other side is missing, SOS first,
+ *                         plus the public keys needed to check them (ADR-008)
  *     Done            ->  "that was all of them"
  */
 @Serializable
@@ -21,10 +23,13 @@ sealed class SyncMessage {
     @SerialName("hello")
     class Hello(@ProtoNumber(1) val summary: VersionVector) : SyncMessage()
 
-    /** Encoded records (RecordCodec bytes), so signatures can cover exact bytes later. */
+    /** Encoded records (RecordCodec bytes) and the public keys of every phone that wrote in them. */
     @Serializable
     @SerialName("records")
-    class Records(@ProtoNumber(1) val records: List<EncodedRecord>) : SyncMessage()
+    class Records(
+        @ProtoNumber(1) val records: List<EncodedRecord>,
+        @ProtoNumber(2) val keys: List<PhoneKey> = emptyList(),
+    ) : SyncMessage()
 
     @Serializable
     @SerialName("done")

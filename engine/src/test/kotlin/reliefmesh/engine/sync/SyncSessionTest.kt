@@ -7,7 +7,6 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import reliefmesh.engine.clock.FakeClock
-import reliefmesh.engine.clock.HybridLogicalClock
 import reliefmesh.engine.record.Location
 import reliefmesh.engine.record.MissingPerson
 import reliefmesh.engine.record.Priority
@@ -16,20 +15,21 @@ import reliefmesh.engine.record.RescueRequest
 import reliefmesh.engine.record.RescueStatus
 import reliefmesh.engine.record.ResourceKind
 import reliefmesh.engine.record.ResourcePoint
+import reliefmesh.engine.testAuthor
 import reliefmesh.engine.version.VersionVector
 
 /** Example-based tests for the sync conversation, one rule per test. */
 class SyncSessionTest {
     private val clock = FakeClock(1_800_000_000_000)
-    private val phoneA = Replica(HybridLogicalClock(clock, "pA"))
-    private val phoneB = Replica(HybridLogicalClock(clock, "pB"))
+    private val phoneA = Replica(testAuthor(1, clock))
+    private val phoneB = Replica(testAuthor(2, clock))
     private val here = Location.ofDegrees(14.5995, 120.9842)
 
     private fun sos(on: Replica, people: Int = 2) =
-        RescueRequest.create(on.clock, here, people).also { on.writeLocal(it) }
+        RescueRequest.create(on.author, here, people).also { on.writeLocal(it) }
 
     private fun person(on: Replica, name: String) =
-        MissingPerson.create(on.clock, name, here).also { on.writeLocal(it) }
+        MissingPerson.create(on.author, name, here).also { on.writeLocal(it) }
 
     @Test
     fun `two phones end up with each other's records`() {
@@ -62,7 +62,7 @@ class SyncSessionTest {
 
         clock.advance(1_000)
         val target = phoneA.records.elementAt(4) as RescueRequest
-        phoneA.writeLocal(target.copy(status = target.status.set(RescueStatus.RESOLVED, phoneA.clock)))
+        phoneA.writeLocal(target.withStatus(RescueStatus.RESOLVED, phoneA.author))
         val link = InMemoryLink.sync(phoneA, phoneB)
 
         assertEquals(1, link.sessionA.recordsSent)
@@ -90,7 +90,7 @@ class SyncSessionTest {
         link.run(maxDeliveries = 3) // Hello, Hello, Records... then the link drops before Done
 
         assertEquals(3, phoneB.records.size) // records that arrived are kept
-        assertNull(phoneB.summary["pA"]) // but B does not claim to have seen pA's edits
+        assertNull(phoneB.summary[phoneA.nodeId]) // but B does not claim to have seen A's edits
         assertFalse(link.sessionB.isComplete)
     }
 
@@ -107,7 +107,7 @@ class SyncSessionTest {
 
     @Test
     fun `a record from a clock far in the future is rejected and the summary stays put`() {
-        val farFuture = Replica(HybridLogicalClock(FakeClock(clock.timeMillis + 2 * 3_600_000), "pF"))
+        val farFuture = Replica(testAuthor(9, FakeClock(clock.timeMillis + 2 * 3_600_000)))
         sos(farFuture)
 
         val link = InMemoryLink.sync(farFuture, phoneB)
@@ -120,8 +120,7 @@ class SyncSessionTest {
     @Test
     fun `big syncs are split into messages of at most 32 KB`() {
         repeat(400) { i ->
-            val r = ResourcePoint.create(phoneA.clock, ResourceKind.FOOD, "Kitchen $i with a long name", here)
-            phoneA.writeLocal(r)
+            phoneA.writeLocal(ResourcePoint.create(phoneA.author, ResourceKind.FOOD, "Kitchen $i with a long name", here))
         }
 
         val link = InMemoryLink.sync(phoneA, phoneB)
@@ -140,7 +139,48 @@ class SyncSessionTest {
 
     @Test
     fun `writeLocal refuses a record this phone did not edit`() {
-        val fromA = RescueRequest.create(phoneA.clock, here, 1)
+        val fromA = RescueRequest.create(phoneA.author, here, 1)
         assertThrows<IllegalArgumentException> { phoneB.writeLocal(fromA) }
+    }
+
+    // ---- signatures over the link (ADR-008) ---------------------------------
+
+    @Test
+    fun `writeLocal refuses an unsigned edit`() {
+        val sos = sos(phoneA)
+        val unsigned = sos.copy(status = sos.status.set(RescueStatus.RESOLVED, phoneA.clock))
+        assertThrows<IllegalArgumentException> { phoneA.writeLocal(unsigned) }
+    }
+
+    @Test
+    fun `keys travel with records, so a phone can check edits from phones it never met`() {
+        val phoneC = Replica(testAuthor(3, clock))
+        sos(phoneA)
+
+        InMemoryLink.sync(phoneA, phoneB) // B gets A's record and A's key
+        InMemoryLink.sync(phoneB, phoneC) // C never meets A, but gets both from B
+
+        assertEquals(1, phoneC.records.size)
+        assertTrue(phoneA.nodeId in phoneC.keys)
+    }
+
+    @Test
+    fun `a forged record sent over a link is rejected and the summary stays put`() {
+        // Mallory's phone sends a record that claims Alice's status edit, but
+        // the bytes were changed after signing.
+        val sos = sos(phoneA)
+        val tampered = sos.copy(peopleCount = sos.peopleCount.copy(value = 40))
+        val mallory = SyncSession(phoneB) { }
+        mallory.onMessage(SyncMessageCodec.encode(SyncMessage.Hello(VersionVector.of(sos.id.createdAt))))
+        mallory.onMessage(
+            SyncMessageCodec.encode(
+                SyncMessage.Records(listOf(EncodedRecord(RecordCodec.encode(tampered))), listOf(phoneA.author.identity.publicKey)),
+            ),
+        )
+        mallory.onMessage(SyncMessageCodec.encode(SyncMessage.Done))
+
+        assertEquals(1, mallory.recordsRejected)
+        assertTrue(phoneB.records.isEmpty())
+        assertEquals(VersionVector.EMPTY, phoneB.summary)
     }
 }

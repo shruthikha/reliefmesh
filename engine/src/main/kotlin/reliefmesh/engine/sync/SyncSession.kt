@@ -1,5 +1,6 @@
 package reliefmesh.engine.sync
 
+import reliefmesh.engine.crypto.PhoneKey
 import reliefmesh.engine.record.RecordCodec
 import reliefmesh.engine.version.VersionVector
 
@@ -67,6 +68,9 @@ class SyncSession(
 
     private fun onRecords(message: SyncMessage.Records) {
         if (peerSummary == null) throw SyncProtocolException("Records before Hello")
+        // Keys first, so the records' signatures can be checked. A key is filed
+        // under the id derived from it, so it cannot impersonate another phone.
+        replica.learnKeys(message.keys)
         for (record in message.records) {
             if (replica.receiveRemote(record.bytes)) recordsReceived++ else recordsRejected++
         }
@@ -80,26 +84,37 @@ class SyncSession(
         if (recordsRejected == 0) replica.learnedEverythingIn(summary)
     }
 
-    /** Pack missing records into messages of at most 32 KB each, keeping the SOS-first order. */
+    /**
+     * Pack missing records into messages of at most 32 KB each, keeping the
+     * SOS-first order. Each message also carries the public key of every phone
+     * that wrote in its records, so the receiver can check them.
+     */
     private fun sendMissingRecords(peer: VersionVector) {
         val budget = SyncMessageCodec.MAX_MESSAGE_BYTES - MESSAGE_OVERHEAD_BYTES
         var batch = mutableListOf<EncodedRecord>()
+        var batchKeys = sortedMapOf<String, PhoneKey>()
         var batchBytes = 0
 
         for (record in replica.missingFor(peer)) {
             val bytes = RecordCodec.encode(record)
-            val cost = bytes.size + PER_RECORD_OVERHEAD_BYTES
-            check(cost <= budget) { "Record ${record.id} is ${bytes.size} bytes, too big for one message" }
-            if (batchBytes + cost > budget) {
-                send(SyncMessage.Records(batch))
+            val keys = replica.keysFor(record)
+            // Size of adding this record to the current batch: keys already in it are free.
+            fun cost() = bytes.size + PER_RECORD_OVERHEAD_BYTES + keys.count { it.nodeId !in batchKeys } * PER_KEY_BYTES
+
+            if (batch.isNotEmpty() && batchBytes + cost() > budget) {
+                send(SyncMessage.Records(batch, batchKeys.values.toList()))
                 batch = mutableListOf()
+                batchKeys = sortedMapOf()
                 batchBytes = 0
             }
+            val cost = cost()
+            check(cost <= budget) { "Record ${record.id} is ${bytes.size} bytes, too big for one message" }
             batch += EncodedRecord(bytes)
+            keys.forEach { batchKeys[it.nodeId] = it }
             batchBytes += cost
             recordsSent++
         }
-        if (batch.isNotEmpty()) send(SyncMessage.Records(batch))
+        if (batch.isNotEmpty()) send(SyncMessage.Records(batch, batchKeys.values.toList()))
     }
 
     private fun send(message: SyncMessage) = transport.send(SyncMessageCodec.encode(message))
@@ -110,6 +125,9 @@ class SyncSession(
 
         /** Protobuf framing per record: field tags and length prefixes. */
         const val PER_RECORD_OVERHEAD_BYTES = 8
+
+        /** One encoded Ed25519 public key (44 bytes) plus Protobuf framing. */
+        const val PER_KEY_BYTES = 50
     }
 }
 

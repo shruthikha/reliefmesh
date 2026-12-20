@@ -13,7 +13,7 @@ import io.kotest.property.checkAll
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 import reliefmesh.engine.clock.FakeClock
-import reliefmesh.engine.clock.HybridLogicalClock
+import reliefmesh.engine.testAuthor
 import reliefmesh.engine.record.Location
 import reliefmesh.engine.record.MissingPerson
 import reliefmesh.engine.record.Record
@@ -51,7 +51,7 @@ class SyncConvergenceTest {
     fun `phones converge after random edits and dropped syncs`() = runBlocking<Unit> {
         checkAll(PropTestConfig(iterations = 500), Arb.list(ops, 0..40)) { history ->
             val clocks = listOf(0L, 3_000L, -5_000L).map { skew -> FakeClock(1_800_000_000_000 + skew) }
-            val phones = clocks.mapIndexed { i, c -> Replica(HybridLogicalClock(c, "p$i")) }
+            val phones = clocks.mapIndexed { i, c -> Replica(testAuthor(i + 1L, c)) }
             val created = mutableSetOf<RecordId>()
 
             for (op in history) {
@@ -81,9 +81,9 @@ class SyncConvergenceTest {
 
     private fun create(on: Replica, kind: Int): RecordId {
         val record: Record = when (kind) {
-            0 -> RescueRequest.create(on.clock, here, 2, needs = listOf("water"))
-            1 -> MissingPerson.create(on.clock, "Maria", here, 34)
-            else -> ResourcePoint.create(on.clock, ResourceKind.WATER, "Gym", here, listOf("water"))
+            0 -> RescueRequest.create(on.author, here, 2, needs = listOf("water"))
+            1 -> MissingPerson.create(on.author, "Maria", here, 34)
+            else -> ResourcePoint.create(on.author, ResourceKind.WATER, "Gym", here, listOf("water"))
         }
         on.writeLocal(record)
         return record.id
@@ -94,9 +94,9 @@ class SyncConvergenceTest {
         if (on.records.isEmpty()) return
         val record = on.records.elementAt(index % on.records.size)
         val edited: Record = when (record) {
-            is RescueRequest -> rescueEdits[edit % rescueEdits.size].apply(record, on.clock)
-            is MissingPerson -> personEdits[edit % personEdits.size].apply(record, on.clock)
-            is ResourcePoint -> resourceEdits[edit % resourceEdits.size].apply(record, on.clock)
+            is RescueRequest -> rescueEdits[edit % rescueEdits.size].apply(record, on.author)
+            is MissingPerson -> personEdits[edit % personEdits.size].apply(record, on.author)
+            is ResourcePoint -> resourceEdits[edit % resourceEdits.size].apply(record, on.author)
         }
         if (edited != record) on.writeLocal(edited)
     }

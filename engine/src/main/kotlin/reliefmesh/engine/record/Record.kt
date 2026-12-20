@@ -1,6 +1,8 @@
 package reliefmesh.engine.record
 
 import kotlinx.serialization.Serializable
+import reliefmesh.engine.crypto.KeyRing
+import reliefmesh.engine.crypto.Signature
 import reliefmesh.engine.version.VersionVector
 
 /**
@@ -10,12 +12,20 @@ import reliefmesh.engine.version.VersionVector
  * two copies merges field by field, and because every field obeys the three
  * CRDT laws, the whole record does too.
  *
+ * Every write inside a record is signed by the phone that made it, and the
+ * [header] by the phone that created it (design rule 4, ADR-008). Edit records
+ * through their `with...` methods, which sign; `copy()` does not, and
+ * [verify] will reject the result.
+ *
  * "sealed" means the only kinds of Record are the ones in this module, so
  * `when (record)` can list them all and the compiler checks none is forgotten.
  */
 @Serializable
 sealed interface Record {
     val id: RecordId
+
+    /** The creator's signature over the record's type and id. */
+    val header: Signature
 
     /** Send order during sync: SOS records always go first (design rule 3). */
     val priority: Priority
@@ -28,10 +38,16 @@ sealed interface Record {
     val version: VersionVector
 
     /**
+     * True only if the header and every write are validly signed by the phone
+     * each one names, using keys from [keys]. Unknown phone = invalid.
+     */
+    fun verify(keys: KeyRing): Boolean
+
+    /**
      * Merge with another copy of the same record, when the caller only knows
      * both are "some Record" (e.g. the sync engine).
      *
-     * @throws RecordMismatchException if [other] has a different id or type.
+     * @throws RecordMismatchException if [other] has a different id, type or header.
      */
     fun mergeWith(other: Record): Record
 }
@@ -49,4 +65,6 @@ internal fun requireSameRecord(a: Record, b: Record) {
             "Record ${a.id} has two types: ${a::class.simpleName} vs ${b::class.simpleName}",
         )
     }
+    // Ed25519 is deterministic, so two honest copies carry the identical header.
+    if (a.header != b.header) throw RecordMismatchException("Record ${a.id} has two different headers")
 }

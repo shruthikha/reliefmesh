@@ -2,6 +2,9 @@ package reliefmesh.engine.sync
 
 import reliefmesh.engine.clock.ClockDriftException
 import reliefmesh.engine.clock.HybridLogicalClock
+import reliefmesh.engine.crypto.KeyRing
+import reliefmesh.engine.crypto.PhoneKey
+import reliefmesh.engine.record.Author
 import reliefmesh.engine.record.Record
 import reliefmesh.engine.record.RecordCodec
 import reliefmesh.engine.record.RecordId
@@ -9,11 +12,15 @@ import reliefmesh.engine.record.RecordMismatchException
 import reliefmesh.engine.version.VersionVector
 
 /**
- * One phone's copy of the shared data: its records, its clock, and its
- * summary of what it has seen.
+ * One phone's copy of the shared data: its records, its identity and clock,
+ * the public keys it knows, and its summary of what it has seen.
  *
  * In-memory only; persistence and the single storage writer thread come with
  * the Android app (design rule 6). Not thread-safe.
+ *
+ * Only records whose every signature checks out are ever stored (design rule
+ * 4, ADR-008), so this phone can pass on everything it holds, together with
+ * the keys needed to check it.
  *
  * The [summary] promise (ADR-007): for every phone w, every edit by w up to
  * summary[w] is in this store, or was replaced by a newer edit that is. Two
@@ -22,8 +29,12 @@ import reliefmesh.engine.version.VersionVector
  * - a peer's summary is merged in only after ALL its records arrived
  *   ([learnedEverythingIn], called on Done).
  */
-class Replica(val clock: HybridLogicalClock) {
-    val nodeId: String get() = clock.nodeId
+class Replica(val author: Author) {
+    val nodeId: String get() = author.nodeId
+    val clock: HybridLogicalClock get() = author.clock
+
+    /** Public keys of every phone whose writes this phone holds, including its own. */
+    val keys = KeyRing.of(author.identity.publicKey)
 
     private val store = sortedMapOf<RecordId, Record>()
 
@@ -36,14 +47,17 @@ class Replica(val clock: HybridLogicalClock) {
     operator fun get(id: RecordId): Record? = store[id]
 
     /**
-     * Save a record this phone created or edited (using [clock]).
+     * Save a record this phone created or edited (through its signed `with...`
+     * methods, using [author]).
      *
-     * @throws IllegalArgumentException if the record holds no edit by this phone.
+     * @throws IllegalArgumentException if the record holds no edit by this
+     *   phone, or any signature in it does not check out.
      */
     fun writeLocal(record: Record) {
         val myLatest = requireNotNull(record.version[nodeId]) {
             "writeLocal() is for edits made on this phone ($nodeId); record ${record.id} has none"
         }
+        require(record.verify(keys)) { "Record ${record.id} has a missing or invalid signature" }
         store[record.id] = store[record.id]?.mergeWith(record) ?: record
         summary = summary.withSeen(myLatest)
     }
@@ -58,11 +72,20 @@ class Replica(val clock: HybridLogicalClock) {
             .filter { it.version.newerThan(peer).isNotEmpty() }
             .sortedWith(compareBy<Record>({ it.priority.ordinal }, { it.id }))
 
+    /** The public keys needed to check [record]: one per phone that wrote in it. */
+    fun keysFor(record: Record): List<PhoneKey> = record.version.writers.map { checkNotNull(keys[it]) }
+
+    /** Remember keys that arrived from a peer. Invalid key bytes are ignored. */
+    fun learnKeys(newKeys: List<PhoneKey>) {
+        newKeys.forEach { keys.add(it) }
+    }
+
     /**
      * Merge a record received from another phone.
      *
-     * @return false if it was rejected: undecodable bytes, a clock too far in
-     *   the future, or a conflict with the record we hold. The store is unchanged.
+     * @return false if it was rejected: undecodable bytes, a missing or invalid
+     *   signature, a clock too far in the future, or a conflict with the record
+     *   we hold. The store is unchanged.
      */
     fun receiveRemote(bytes: ByteArray): Boolean {
         val record = try {
@@ -70,6 +93,8 @@ class Replica(val clock: HybridLogicalClock) {
         } catch (e: Exception) {
             return false
         }
+        if (!record.verify(keys)) return false
+
         val existing = store[record.id]
         val merged = try {
             existing?.mergeWith(record) ?: record
