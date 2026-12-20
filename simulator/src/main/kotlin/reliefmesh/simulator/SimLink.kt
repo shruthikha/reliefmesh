@@ -34,6 +34,7 @@ class SimLink(
     a: SimPhone,
     b: SimPhone,
     private val latency: Latency,
+    private val faults: LinkFaults = LinkFaults.NONE,
 ) {
     /** One direction of the link: when its last message arrives, so later messages cannot overtake it. */
     private class Lane {
@@ -67,6 +68,10 @@ class SimLink(
 
     private fun carry(bytes: ByteArray, lane: Lane, receive: (ByteArray) -> Unit) {
         if (!isOpen) return
+        if (faults.breaksBeforeNextMessage()) {
+            close()
+            return
+        }
         val arrival = maxOf(scheduler.nowMillis + latency.nextMillis(), lane.lastArrivalMillis)
         lane.lastArrivalMillis = arrival
         scheduler.at(arrival) {

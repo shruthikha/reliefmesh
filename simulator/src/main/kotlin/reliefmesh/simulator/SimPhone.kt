@@ -24,5 +24,9 @@ class SimPhone(val number: Int, clock: Clock) {
     var position: Position = Position(0.0, 0.0)
         internal set
 
+    /** False while the phone is switched off or out of reach. An offline phone has no links; its records stay. */
+    var online: Boolean = true
+        internal set
+
     override fun toString(): String = "SimPhone($number, $nodeId)"
 }
