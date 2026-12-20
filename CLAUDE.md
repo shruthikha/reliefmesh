@@ -61,8 +61,7 @@ the code, and keep the code readable over clever.
 On Windows use `gradlew.bat` in PowerShell/cmd, or `./gradlew` in Git Bash.
 Library and plugin versions live in `gradle/libs.versions.toml` (see ADR-001).
 Not set up yet: `simulator` module (Phase 2), ktlint/detekt.
-The repo sits in OneDrive, which breaks Gradle file watching: `org.gradle.vfs.watch=false`
-is set in gradle.properties. If tests fail with NoClassDefFoundError, run `./gradlew clean`.
+If tests fail with NoClassDefFoundError, run `./gradlew clean`.
 
 (Update this section as commands change.)
 
