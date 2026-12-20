@@ -20,5 +20,9 @@ class SimPhone(val number: Int, clock: Clock) {
 
     val nodeId: String get() = identity.nodeId
 
+    /** Where the phone is in its zone. [Mobility] moves it; links depend on it. */
+    var position: Position = Position(0.0, 0.0)
+        internal set
+
     override fun toString(): String = "SimPhone($number, $nodeId)"
 }
