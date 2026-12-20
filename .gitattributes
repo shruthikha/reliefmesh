@@ -1,0 +1,12 @@
+# Normalize line endings in the repository.
+* text=auto
+
+# Shell scripts must keep Unix line endings to run on Linux/macOS.
+gradlew text eol=lf
+*.sh text eol=lf
+
+# Windows scripts keep Windows line endings.
+*.bat text eol=crlf
+
+# Binary files.
+*.jar binary

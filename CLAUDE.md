@@ -58,6 +58,10 @@ the code, and keep the code readable over clever.
 - Run simulator:         `./gradlew :simulator:run --args="--phones 500 --seed 42"`
 - Format/lint:           `./gradlew ktlintFormat detekt`
 
+On Windows use `gradlew.bat` in PowerShell/cmd, or `./gradlew` in Git Bash.
+Library and plugin versions live in `gradle/libs.versions.toml` (see ADR-001).
+Not set up yet: `simulator` module (Phase 2), ktlint/detekt.
+
 (Update this section as commands change.)
 
 ## Working style
@@ -74,6 +78,15 @@ the code, and keep the code readable over clever.
 
 - [ ] Phase 1, weeks 1-2: engine core (CRDTs, HLC, version vectors, delta sync, signatures)
       Gate: random edits on 3 replicas always converge (property tests)
+  - [x] 1.1 Project skeleton: Gradle build, `engine` module, first passing test
+  - [ ] 1.2 `Clock` interface + Hybrid Logical Clock (HLC)  <- current step
+  - [ ] 1.3 LWW-register CRDT + property tests (3 merge laws)
+  - [ ] 1.4 OR-set CRDT + property tests
+  - [ ] 1.5 Record types (missing person, rescue request, resource point), under 1 KB
+  - [ ] 1.6 Version vectors
+  - [ ] 1.7 Delta sync over a `Transport` interface (SOS first)
+  - [ ] 1.8 Ed25519 signatures (reject unsigned, forged, replayed)
+  - [ ] 1.9 Phase gate: random edits on 3 replicas converge
 - [ ] Phase 2, weeks 3-5: simulator (1,000 phones, mobility, link failures, worker pool, metrics)
       Gate: 500 phones agree within 30 s, zero lost records
 - [ ] Phase 3, weeks 6-8: Android app (Nearby Connections, priority queue, 3 screens)
