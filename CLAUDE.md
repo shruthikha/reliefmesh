@@ -81,8 +81,8 @@ Not set up yet: `simulator` module (Phase 2), ktlint/detekt.
   - [x] 1.1 Project skeleton: Gradle build, `engine` module, first passing test
   - [x] 1.2 `Clock` interface + Hybrid Logical Clock (HLC)
   - [x] 1.3 LWW-register CRDT + property tests (3 merge laws)
-  - [ ] 1.4 OR-set CRDT + property tests  <- current step
-  - [ ] 1.5 Record types (missing person, rescue request, resource point), under 1 KB
+  - [x] 1.4 OR-set CRDT + property tests
+  - [ ] 1.5 Record types (missing person, rescue request, resource point), under 1 KB  <- current step
   - [ ] 1.6 Version vectors
   - [ ] 1.7 Delta sync over a `Transport` interface (SOS first)
   - [ ] 1.8 Ed25519 signatures (reject unsigned, forged, replayed)
