@@ -83,6 +83,32 @@ class SyncSessionTest {
     }
 
     @Test
+    fun `SOS records travel in their own message, tagged for the send queue`() {
+        repeat(5) { person(phoneA, "Person $it") }
+        repeat(2) { sos(phoneA) }
+
+        val link = InMemoryLink.sync(phoneA, phoneB)
+
+        // Hello and Done are CONTROL; each Records message has one priority, SOS first.
+        val records = mutableListOf<Pair<SendPriority, List<Priority>>>()
+        link.sent.forEachIndexed { i, message ->
+            val priority = link.sentPriorities[i]
+            if (message is SyncMessage.Records) {
+                records += priority to message.records.map { RecordCodec.decode(it.bytes).priority }
+            } else {
+                assertEquals(SendPriority.CONTROL, priority, "$message")
+            }
+        }
+        assertEquals(
+            listOf(
+                SendPriority.SOS to List(2) { Priority.SOS },
+                SendPriority.NORMAL to List(5) { Priority.NORMAL },
+            ),
+            records,
+        )
+    }
+
+    @Test
     fun `a dropped connection keeps what arrived but does not advance the summary`() {
         repeat(3) { sos(phoneA) }
         val link = InMemoryLink(phoneA, phoneB)
@@ -132,7 +158,7 @@ class SyncSessionTest {
 
     @Test
     fun `protocol violations are refused`() {
-        val session = SyncSession(phoneA) { }
+        val session = SyncSession(phoneA) { _, _ -> }
         assertThrows<SyncProtocolException> { session.onMessage(SyncMessageCodec.encode(SyncMessage.Done)) }
         assertThrows<SyncProtocolException> { session.onMessage(byteArrayOf(9, 9, 9)) }
     }
@@ -170,7 +196,7 @@ class SyncSessionTest {
         // the bytes were changed after signing.
         val sos = sos(phoneA)
         val tampered = sos.copy(peopleCount = sos.peopleCount.copy(value = 40))
-        val mallory = SyncSession(phoneB) { }
+        val mallory = SyncSession(phoneB) { _, _ -> }
         mallory.onMessage(SyncMessageCodec.encode(SyncMessage.Hello(VersionVector.of(sos.id.createdAt))))
         mallory.onMessage(
             SyncMessageCodec.encode(

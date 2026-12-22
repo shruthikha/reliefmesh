@@ -48,8 +48,8 @@ class SimLink(
     private val sessionB: SyncSession
 
     init {
-        sessionA = SyncSession(a.replica) { bytes -> carry(bytes, toB) { sessionB.onMessage(it) } }
-        sessionB = SyncSession(b.replica) { bytes -> carry(bytes, toA) { sessionA.onMessage(it) } }
+        sessionA = SyncSession(a.replica) { bytes, _ -> carry(bytes, toB) { sessionB.onMessage(it) } }
+        sessionB = SyncSession(b.replica) { bytes, _ -> carry(bytes, toA) { sessionA.onMessage(it) } }
     }
 
     var isOpen: Boolean = true

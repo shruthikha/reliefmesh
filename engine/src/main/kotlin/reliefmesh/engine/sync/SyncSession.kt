@@ -1,6 +1,7 @@
 package reliefmesh.engine.sync
 
 import reliefmesh.engine.crypto.PhoneKey
+import reliefmesh.engine.record.Priority
 import reliefmesh.engine.record.RecordCodec
 import reliefmesh.engine.version.VersionVector
 
@@ -12,7 +13,8 @@ import reliefmesh.engine.version.VersionVector
  * out through [transport]. Both phones run the same code at the same time:
  *
  *     start():        send Hello(my summary)
- *     on Hello:       send Records the peer is missing (SOS first), then Done
+ *     on Hello:       send Records the peer is missing (SOS first, in their
+ *                     own messages), then Done
  *     on Records:     merge each record into the replica
  *     on Done:        all promised records arrived: adopt the peer's summary
  *
@@ -88,12 +90,25 @@ class SyncSession(
      * Pack missing records into messages of at most 32 KB each, keeping the
      * SOS-first order. Each message also carries the public key of every phone
      * that wrote in its records, so the receiver can check them.
+     *
+     * SOS and normal records never share a message (ADR-013). The SOS message
+     * is then small, gets [SendPriority.SOS] in the phone's send queue, and
+     * does not wait for normal records to be transmitted with it.
      */
     private fun sendMissingRecords(peer: VersionVector) {
         val budget = SyncMessageCodec.MAX_MESSAGE_BYTES - MESSAGE_OVERHEAD_BYTES
         var batch = mutableListOf<EncodedRecord>()
         var batchKeys = sortedMapOf<String, PhoneKey>()
         var batchBytes = 0
+        var batchPriority = Priority.SOS
+
+        fun flush() {
+            if (batch.isEmpty()) return
+            send(SyncMessage.Records(batch, batchKeys.values.toList()), batchPriority.toSendPriority())
+            batch = mutableListOf()
+            batchKeys = sortedMapOf()
+            batchBytes = 0
+        }
 
         for (record in replica.missingFor(peer)) {
             val bytes = RecordCodec.encode(record)
@@ -101,12 +116,8 @@ class SyncSession(
             // Size of adding this record to the current batch: keys already in it are free.
             fun cost() = bytes.size + PER_RECORD_OVERHEAD_BYTES + keys.count { it.nodeId !in batchKeys } * PER_KEY_BYTES
 
-            if (batch.isNotEmpty() && batchBytes + cost() > budget) {
-                send(SyncMessage.Records(batch, batchKeys.values.toList()))
-                batch = mutableListOf()
-                batchKeys = sortedMapOf()
-                batchBytes = 0
-            }
+            if (record.priority != batchPriority || batchBytes + cost() > budget) flush()
+            batchPriority = record.priority
             val cost = cost()
             check(cost <= budget) { "Record ${record.id} is ${bytes.size} bytes, too big for one message" }
             batch += EncodedRecord(bytes)
@@ -114,10 +125,16 @@ class SyncSession(
             batchBytes += cost
             recordsSent++
         }
-        if (batch.isNotEmpty()) send(SyncMessage.Records(batch, batchKeys.values.toList()))
+        flush()
     }
 
-    private fun send(message: SyncMessage) = transport.send(SyncMessageCodec.encode(message))
+    private fun send(message: SyncMessage, priority: SendPriority = SendPriority.CONTROL) =
+        transport.send(SyncMessageCodec.encode(message), priority)
+
+    private fun Priority.toSendPriority(): SendPriority = when (this) {
+        Priority.SOS -> SendPriority.SOS
+        Priority.NORMAL -> SendPriority.NORMAL
+    }
 
     private companion object {
         /** Room for the message type name and framing around the record list. */

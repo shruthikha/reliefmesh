@@ -14,8 +14,16 @@ class InMemoryLink(a: Replica, b: Replica) {
     /** Every message sent in either direction, for size and order checks. */
     val sent = mutableListOf<SyncMessage>()
 
-    val sessionA = SyncSession(a) { toB.addLast(it); sent += SyncMessageCodec.decode(it) }
-    val sessionB = SyncSession(b) { toA.addLast(it); sent += SyncMessageCodec.decode(it) }
+    /** The priority each message in [sent] was given, in the same order. */
+    val sentPriorities = mutableListOf<SendPriority>()
+
+    val sessionA = SyncSession(a) { bytes, priority -> toB.addLast(bytes); record(bytes, priority) }
+    val sessionB = SyncSession(b) { bytes, priority -> toA.addLast(bytes); record(bytes, priority) }
+
+    private fun record(bytes: ByteArray, priority: SendPriority) {
+        sent += SyncMessageCodec.decode(bytes)
+        sentPriorities += priority
+    }
 
     /** Raw sizes of every message sent. */
     val sentSizes = mutableListOf<Int>()
