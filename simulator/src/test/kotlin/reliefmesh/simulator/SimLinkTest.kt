@@ -24,8 +24,8 @@ class SimLinkTest {
     @Test
     fun `records cross a link after the latency and both phones converge`() {
         val scheduler = Scheduler()
-        val alice = SimPhone(1, scheduler.clock)
-        val bob = SimPhone(2, scheduler.clock)
+        val alice = SimPhone(1, scheduler)
+        val bob = SimPhone(2, scheduler)
         val aliceRecord = alice.writeRescue()
         val bobRecord = bob.writeRescue()
 
@@ -44,8 +44,8 @@ class SimLinkTest {
     @Test
     fun `messages keep their order even when a later message has a shorter latency`() {
         val scheduler = Scheduler()
-        val alice = SimPhone(1, scheduler.clock)
-        val bob = SimPhone(2, scheduler.clock)
+        val alice = SimPhone(1, scheduler)
+        val bob = SimPhone(2, scheduler)
         alice.writeRescue()
         bob.writeRescue()
 
@@ -64,8 +64,8 @@ class SimLinkTest {
     @Test
     fun `closing the link drops messages still in flight`() {
         val scheduler = Scheduler()
-        val alice = SimPhone(1, scheduler.clock)
-        val bob = SimPhone(2, scheduler.clock)
+        val alice = SimPhone(1, scheduler)
+        val bob = SimPhone(2, scheduler)
         val aliceRecord = alice.writeRescue()
         val bobRecord = bob.writeRescue()
 
@@ -101,7 +101,7 @@ class SimLinkTest {
     private fun runMesh(seed: Long): List<String> {
         val scheduler = Scheduler()
         val random = Random(seed)
-        val phones = (1..4).map { SimPhone(it, scheduler.clock) }
+        val phones = (1..4).map { SimPhone(it, scheduler) }
         val written = phones.map { it.writeRescue() }.toSet()
         val pairs = listOf(0 to 1, 1 to 2, 2 to 3, 3 to 0, 0 to 2)
 

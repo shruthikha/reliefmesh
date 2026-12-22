@@ -48,7 +48,7 @@ class MobilityTest {
     fun `the same seed gives the same positions and the other seed gives others`() {
         fun positionsAfterRun(seed: Long): List<Position> {
             val scheduler = Scheduler()
-            val phones = (1..5).map { SimPhone(it, scheduler.clock) }
+            val phones = (1..5).map { SimPhone(it, scheduler) }
             Mobility(scheduler, phones, Zone(500.0, 500.0), seed, 50.0, Latency.constant(10)).start()
             scheduler.runUntil(60_000)
             return phones.map { it.position }
@@ -61,7 +61,7 @@ class MobilityTest {
     @Test
     fun `phones that never come within range never link or exchange records`() {
         val scheduler = Scheduler()
-        val phones = (1..4).map { SimPhone(it, scheduler.clock) }
+        val phones = (1..4).map { SimPhone(it, scheduler) }
         val own = phones.associateWith { it.writeRescue() }
         val mobility = Mobility(scheduler, phones, Zone(1_000.0, 1_000.0), 4, 0.0, Latency.constant(10))
         mobility.start()
@@ -75,8 +75,8 @@ class MobilityTest {
     @Test
     fun `a pair that meets, separates and meets again exchanges records each time`() {
         val scheduler = Scheduler()
-        val alice = SimPhone(1, scheduler.clock)
-        val bob = SimPhone(2, scheduler.clock)
+        val alice = SimPhone(1, scheduler)
+        val bob = SimPhone(2, scheduler)
         val aliceFirst = alice.writeRescue()
         val bobFirst = bob.writeRescue()
         // Speed 0: the phones stay where the test puts them.

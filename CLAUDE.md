@@ -62,6 +62,8 @@ On Windows use `gradlew.bat` in PowerShell/cmd, or `./gradlew` in Git Bash.
 Library and plugin versions live in `gradle/libs.versions.toml` (see ADR-001).
 Not set up yet: ktlint/detekt. The `simulator` module exists (Phase 2 step 1: scheduler, ADR-009).
 If tests fail with NoClassDefFoundError, run `./gradlew clean`.
+Any change under `engine/` reruns its signature-heavy property tests: about 6-10 minutes
+on the owner's laptop. Simulator-only changes test in about 1 minute.
 
 (Update this section as commands change.)
 
@@ -95,12 +97,13 @@ If tests fail with NoClassDefFoundError, run `./gradlew clean`.
   - [x] 2.2 Phones and links: each phone wraps a `Replica`; links carry `Transport` messages with simulated latency, delivered through the scheduler (ADR-010)
   - [x] 2.3 Mobility: phones move on a seeded random walk in a zone; distance decides which links exist (ADR-011)
   - [x] 2.4 Link and phone failures: seeded drops and outages; ADR-007 resend loses no records (ADR-012)
-  - [ ] 2.5 Priority send queue: one shared outgoing queue per phone, SOS first (design rule 6)
+  - [x] 2.5 Priority send queue: one shared outgoing queue per phone, SOS first (design rule 6); FIFO per link, most urgent lane head first, radio with bandwidth (ADR-013)
   - [ ] 2.6 Worker pool: engine merges run on workers; results applied in a fixed order to stay deterministic
   - [ ] 2.7 Metrics: convergence time, bytes sent, lost and duplicated records, written as CSV to `docs/bench/`
   - [ ] 2.8 500-phone gate: all phones agree within 30 s of the last edit, zero lost records
 - [ ] Phase 3, weeks 6-8: Android app (Nearby Connections, priority queue, 3 screens)
       Gate: 4 real phones sync with internet off
+  - SendQueue is not thread-safe; guard it with a lock on Android.
 - [ ] Phase 4, weeks 9-10: cloud bridge + dashboard (Terraform)
       Gate: an offline edit reaches the dashboard once any phone gets signal
 - [ ] Phase 5, weeks 11-12: benchmarks, demo video, write-up, launch
