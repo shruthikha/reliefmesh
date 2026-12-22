@@ -17,43 +17,50 @@ fun interface Latency {
 
 /**
  * A simulated connection between two phones. It runs one [SyncSession] for each
- * phone, and every message a session sends is delivered to the other session
- * through the [Scheduler], [Latency] milliseconds later.
+ * phone. A message a session sends first waits in its phone's [Radio] queue,
+ * which decides when it leaves (SOS first, ADR-013). Once sent, it reaches the
+ * other session through the [Scheduler], [Latency] milliseconds later.
  *
- * Ordering: the Transport contract says messages arrive in order. Latency may
- * vary per message, so each direction remembers the arrival time of its last
- * message and never schedules an arrival earlier than that. Events at the same
- * virtual time run in scheduling order (ADR-009), so the order is kept.
+ * Ordering: the Transport contract says messages arrive in order. The radio
+ * keeps each direction first in, first out. Latency may vary per message, so
+ * each direction also remembers the arrival time of its last message and never
+ * schedules an arrival earlier than that. Events at the same virtual time run
+ * in scheduling order (ADR-009), so the order is kept.
  *
- * Closing: [close] drops everything still in flight, and nothing more is sent.
- * A sync cut short this way leaves the phones in the state ADR-007 describes.
- * If a session breaks the protocol, the link closes itself.
+ * Closing: [close] drops everything still queued or in flight, and nothing more
+ * is sent. A sync cut short this way leaves the phones in the state ADR-007
+ * describes. If a session breaks the protocol, the link closes itself.
  */
 class SimLink(
     private val scheduler: Scheduler,
-    a: SimPhone,
-    b: SimPhone,
+    private val a: SimPhone,
+    private val b: SimPhone,
     private val latency: Latency,
     private val faults: LinkFaults = LinkFaults.NONE,
 ) {
-    /** One direction of the link: when its last message arrives, so later messages cannot overtake it. */
-    private class Lane {
+    /**
+     * One direction of the link. It is the radio's lane for this direction, and
+     * remembers when its last message arrives, so later messages cannot overtake it.
+     */
+    private inner class Direction(private val receiver: () -> SyncSession) : Outlet {
         var lastArrivalMillis: Long = 0
+
+        override val isOpen: Boolean get() = this@SimLink.isOpen
+
+        override fun onSent(message: ByteArray) = carry(message, this) { receiver().onMessage(it) }
     }
 
-    private val toA = Lane()
-    private val toB = Lane()
+    private val toA = Direction { sessionA }
+    private val toB = Direction { sessionB }
 
-    private val sessionA: SyncSession
-    private val sessionB: SyncSession
-
-    init {
-        sessionA = SyncSession(a.replica) { bytes -> carry(bytes, toB) { sessionB.onMessage(it) } }
-        sessionB = SyncSession(b.replica) { bytes -> carry(bytes, toA) { sessionA.onMessage(it) } }
-    }
+    private val sessionA: SyncSession = SyncSession(a.replica) { bytes, priority -> a.radio.send(toB, bytes, priority) }
+    private val sessionB: SyncSession = SyncSession(b.replica) { bytes, priority -> b.radio.send(toA, bytes, priority) }
 
     var isOpen: Boolean = true
         private set
+
+    /** True once both phones have sent and received everything: the sync is over, though the link stays open. */
+    val isFinished: Boolean get() = sessionA.isComplete && sessionB.isComplete
 
     /** Starts the sync conversation on both ends. Call once. */
     fun start() {
@@ -61,12 +68,15 @@ class SimLink(
         sessionB.start()
     }
 
-    /** Drops the link. Messages still in flight are discarded when they would arrive. */
+    /** Drops the link. Queued messages are thrown away; those in flight are discarded when they would arrive. */
     fun close() {
+        if (!isOpen) return
         isOpen = false
+        a.radio.forget(toB)
+        b.radio.forget(toA)
     }
 
-    private fun carry(bytes: ByteArray, lane: Lane, receive: (ByteArray) -> Unit) {
+    private fun carry(bytes: ByteArray, lane: Direction, receive: (ByteArray) -> Unit) {
         if (!isOpen) return
         if (faults.breaksBeforeNextMessage()) {
             close()

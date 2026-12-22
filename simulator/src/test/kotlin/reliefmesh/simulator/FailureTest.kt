@@ -25,8 +25,8 @@ class FailureTest {
         // point in the conversation, including the first Hello and the last Done.
         for (breakAt in 0..12) {
             val scheduler = Scheduler()
-            val alice = SimPhone(1, scheduler.clock)
-            val bob = SimPhone(2, scheduler.clock)
+            val alice = SimPhone(1, scheduler)
+            val bob = SimPhone(2, scheduler)
             val written = setOf(alice.writeRescue(), alice.writeRescue(), bob.writeRescue())
 
             var messages = 0
@@ -46,7 +46,7 @@ class FailureTest {
         for (seed in 1L..3L) {
             val scheduler = Scheduler()
             val faultRandom = Random(seed * 13 + 5)
-            val phones = (1..6).map { SimPhone(it, scheduler.clock) }
+            val phones = (1..6).map { SimPhone(it, scheduler) }
             val written = mutableSetOf<RecordId>()
             phones.forEach { repeat(2) { _ -> written += it.writeRescue() } }
             // Each phone writes three more records at seeded times during the run.
@@ -100,8 +100,8 @@ class FailureTest {
     @Test
     fun `an offline phone has no open links and comes back into contact afterwards`() {
         val scheduler = Scheduler()
-        val alice = SimPhone(1, scheduler.clock)
-        val bob = SimPhone(2, scheduler.clock)
+        val alice = SimPhone(1, scheduler)
+        val bob = SimPhone(2, scheduler)
         // Zone and range are such that they are always in range.
         val mobility = Mobility(
             scheduler, listOf(alice, bob), Zone(10.0, 10.0), 5, 100.0, Latency.constant(10),
