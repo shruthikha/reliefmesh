@@ -23,6 +23,8 @@ import reliefmesh.engine.version.VersionVector
  */
 class SyncSession(
     private val replica: Replica,
+    /** Where incoming records are checked; see [Workers]. */
+    private val workers: Workers = Workers.SEQUENTIAL,
     private val transport: Transport,
 ) {
     private var started = false
@@ -73,8 +75,12 @@ class SyncSession(
         // Keys first, so the records' signatures can be checked. A key is filed
         // under the id derived from it, so it cannot impersonate another phone.
         replica.learnKeys(message.keys)
-        for (record in message.records) {
-            if (replica.receiveRemote(record.bytes)) recordsReceived++ else recordsRejected++
+        // Fork-join (ADR-014): the expensive, pure checks may run in parallel;
+        // the store is then written on this thread, in message order, so the
+        // result is the same however the workers interleave.
+        val checked = workers.map(message.records) { replica.check(it.bytes) }
+        for (record in checked) {
+            if (record != null && replica.accept(record)) recordsReceived++ else recordsRejected++
         }
     }
 

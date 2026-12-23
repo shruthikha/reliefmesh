@@ -98,7 +98,7 @@ on the owner's laptop. Simulator-only changes test in about 1 minute.
   - [x] 2.3 Mobility: phones move on a seeded random walk in a zone; distance decides which links exist (ADR-011)
   - [x] 2.4 Link and phone failures: seeded drops and outages; ADR-007 resend loses no records (ADR-012)
   - [x] 2.5 Priority send queue: one shared outgoing queue per phone, SOS first (design rule 6); FIFO per link, most urgent lane head first, radio with bandwidth (ADR-013)
-  - [ ] 2.6 Worker pool: engine merges run on workers; results applied in a fixed order to stay deterministic
+  - [x] 2.6 Worker pool: engine merges run on workers; results applied in a fixed order to stay deterministic. Signature checks fork to a pool per Records message, merges apply in message order; 8 threads = 5.3x (ADR-014)
   - [ ] 2.7 Metrics: convergence time, bytes sent, lost and duplicated records, written as CSV to `docs/bench/`
   - [ ] 2.8 500-phone gate: all phones agree within 30 s of the last edit, zero lost records
 - [ ] Phase 3, weeks 6-8: Android app (Nearby Connections, priority queue, 3 screens)

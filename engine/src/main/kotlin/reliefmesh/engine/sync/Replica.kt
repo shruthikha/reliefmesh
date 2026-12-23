@@ -81,20 +81,45 @@ class Replica(val author: Author) {
     }
 
     /**
-     * Merge a record received from another phone.
+     * Merge a record received from another phone: [check] it, then [accept] it.
      *
      * @return false if it was rejected: undecodable bytes, a missing or invalid
      *   signature, a clock too far in the future, or a conflict with the record
      *   we hold. The store is unchanged.
      */
     fun receiveRemote(bytes: ByteArray): Boolean {
+        val record = check(bytes) ?: return false
+        return accept(record)
+    }
+
+    /**
+     * The expensive, pure half of receiving: decode [bytes] and check every
+     * signature against the keys this phone knows. Writes nothing.
+     *
+     * Safe to call from several threads at once, as long as nothing changes
+     * this replica meanwhile (ADR-014): it only reads [keys].
+     *
+     * @return the checked record, or null if the bytes do not decode or any signature fails.
+     */
+    fun check(bytes: ByteArray): CheckedRecord? {
         val record = try {
             RecordCodec.decode(bytes)
         } catch (e: Exception) {
-            return false
+            return null
         }
-        if (!record.verify(keys)) return false
+        return if (record.verify(keys)) CheckedRecord(record) else null
+    }
 
+    /**
+     * The cheap half of receiving, which writes: merge a record that passed
+     * [check] into the store and move the clock past it. Only the store's one
+     * writer may call this (design rule 6).
+     *
+     * @return false if the record was rejected: a clock too far in the future,
+     *   or a conflict with the record we hold. The store is unchanged.
+     */
+    fun accept(checked: CheckedRecord): Boolean {
+        val record = checked.record
         val existing = store[record.id]
         val merged = try {
             existing?.mergeWith(record) ?: record
@@ -118,3 +143,10 @@ class Replica(val author: Author) {
         summary = summary.merge(peerSummary)
     }
 }
+
+/**
+ * A received record whose signatures all checked out ([Replica.check]). Only
+ * the engine can make one, so [Replica.accept] can never be handed a record
+ * that skipped the check (design rule 4).
+ */
+class CheckedRecord internal constructor(val record: Record)
