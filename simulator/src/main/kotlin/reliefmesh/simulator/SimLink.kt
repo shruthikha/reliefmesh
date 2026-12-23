@@ -62,8 +62,13 @@ class SimLink(
     /** True once both phones have sent and received everything: the sync is over, though the link stays open. */
     val isFinished: Boolean get() = sessionA.isComplete && sessionB.isComplete
 
+    /** Virtual time at which [start] was called. */
+    var startedAtMillis: Long = -1
+        private set
+
     /** Starts the sync conversation on both ends. Call once. */
     fun start() {
+        startedAtMillis = scheduler.nowMillis
         sessionA.start()
         sessionB.start()
     }

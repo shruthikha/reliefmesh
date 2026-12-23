@@ -105,4 +105,43 @@ class MobilityTest {
         assertEquals(setOf(aliceFirst, bobFirst, bobSecond), alice.ids())
         assertEquals(setOf(aliceFirst, bobFirst, bobSecond), bob.ids())
     }
+
+    @Test
+    fun `phones that stay in range pass on a record written after their first sync`() {
+        val scheduler = Scheduler()
+        val phones = (1..3).map { SimPhone(it, scheduler) }
+        // Always in range of each other, never moving. The fallback resync is
+        // far away, so only the summary check can trigger the resync.
+        val mobility = Mobility(
+            scheduler, phones, Zone(10.0, 10.0), 1, 100.0, Latency.constant(10),
+            minSpeedMetresPerSecond = 0.0, maxSpeedMetresPerSecond = 0.0,
+            resyncMillis = 1_000_000,
+        )
+        mobility.start()
+        scheduler.runUntil(5_000) // the first syncs are long finished
+        val late = phones[0].writeRescue()
+
+        scheduler.runUntil(6_500) // the next tick sees the summaries differ
+        phones.forEach { assertTrue(late in it.ids(), "phone ${it.number} never got the late record") }
+    }
+
+    @Test
+    fun `a quiet pair resyncs only at the fallback interval`() {
+        val scheduler = Scheduler()
+        val alice = SimPhone(1, scheduler)
+        val bob = SimPhone(2, scheduler)
+        alice.writeRescue()
+        bob.writeRescue()
+        val mobility = Mobility(
+            scheduler, listOf(alice, bob), Zone(10.0, 10.0), 1, 100.0, Latency.constant(10),
+            minSpeedMetresPerSecond = 0.0, maxSpeedMetresPerSecond = 0.0,
+            resyncMillis = 10_000,
+        )
+        mobility.start()
+        scheduler.runUntil(60_000)
+
+        // The first sync at 0 s, then one every 10 s: 10, 20, ..., 60 s.
+        assertEquals(7, mobility.syncsStarted)
+        assertEquals(alice.ids(), bob.ids())
+    }
 }

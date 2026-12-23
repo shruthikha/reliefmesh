@@ -42,6 +42,12 @@ class Walker(
  * open); pairs that have moved apart lose theirs (closed, in-flight messages
  * dropped, ADR-010).
  *
+ * Resync (ADR-015): a link syncs once, when it starts. A pair that stays in
+ * range starts a fresh sync on the next tick after its last one finished if
+ * the two phones' summaries differ (one of them has learned something since),
+ * and in any case every [resyncMillis], to pass on records that arrived in a
+ * sync that broke before Done and so are not in any summary.
+ *
  * Each phone has its own random numbers, seeded from [seed] and its number,
  * so one phone's walk does not depend on how many numbers another phone drew.
  */
@@ -60,12 +66,15 @@ class Mobility(
     private val outageChancePerStep: Double = 0.0,
     /** How many steps an outage lasts, picked at random from this range. */
     private val outageSteps: IntRange = 1..1,
+    /** A finished link whose phones' summaries agree still resyncs this often. */
+    private val resyncMillis: Long = 10_000,
 ) {
     init {
         require(radioRangeMeters >= 0) { "radio range must not be negative" }
         require(stepMillis > 0) { "step must be positive" }
         require(outageChancePerStep in 0.0..1.0) { "outage chance must be between 0 and 1" }
         require(!outageSteps.isEmpty() && outageSteps.first >= 1) { "outages must last at least one step" }
+        require(resyncMillis > 0) { "resync interval must be positive" }
     }
 
     /** Outage draws, seeded separately from the walks so walks do not change with outage settings. */
@@ -89,6 +98,10 @@ class Mobility(
 
     /** links[i][j] for i < j: the link between phones i and j, or null when none exists. */
     private val links = Array(phones.size) { arrayOfNulls<SimLink>(phones.size) }
+
+    /** How many syncs have started, counting resyncs of a link that stayed open. */
+    var syncsStarted: Int = 0
+        private set
 
     /** How many links are open right now. */
     val openLinkCount: Int
@@ -138,7 +151,10 @@ class Mobility(
                 val link = links[i][j]
                 if (usable) {
                     if (link == null || !link.isOpen) {
-                        links[i][j] = SimLink(scheduler, phones[i], phones[j], latency, faults).also { it.start() }
+                        links[i][j] = startLink(i, j)
+                    } else if (link.isFinished && needsResync(link, phones[i], phones[j])) {
+                        link.close() // finished, so nothing is queued or in flight
+                        links[i][j] = startLink(i, j)
                     }
                 } else if (link != null) {
                     link.close()
@@ -147,4 +163,17 @@ class Mobility(
             }
         }
     }
+
+    private fun startLink(i: Int, j: Int): SimLink {
+        syncsStarted++
+        return SimLink(scheduler, phones[i], phones[j], latency, faults).also { it.start() }
+    }
+
+    /**
+     * After a complete sync each phone has adopted the other's summary, so they
+     * are equal. If they differ now, one phone has learned something since.
+     */
+    private fun needsResync(link: SimLink, a: SimPhone, b: SimPhone): Boolean =
+        a.replica.summary != b.replica.summary ||
+            scheduler.nowMillis - link.startedAtMillis >= resyncMillis
 }
