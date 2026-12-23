@@ -53,8 +53,8 @@ class SimLink(
     private val toA = Direction { sessionA }
     private val toB = Direction { sessionB }
 
-    private val sessionA: SyncSession = SyncSession(a.replica) { bytes, priority -> a.radio.send(toB, bytes, priority) }
-    private val sessionB: SyncSession = SyncSession(b.replica) { bytes, priority -> b.radio.send(toA, bytes, priority) }
+    private val sessionA: SyncSession = SyncSession(a.replica, a.workers) { bytes, priority -> a.radio.send(toB, bytes, priority) }
+    private val sessionB: SyncSession = SyncSession(b.replica, b.workers) { bytes, priority -> b.radio.send(toA, bytes, priority) }
 
     var isOpen: Boolean = true
         private set

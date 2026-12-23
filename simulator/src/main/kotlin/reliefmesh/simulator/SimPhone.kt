@@ -4,6 +4,7 @@ import reliefmesh.engine.clock.HybridLogicalClock
 import reliefmesh.engine.crypto.PhoneIdentity
 import reliefmesh.engine.record.Author
 import reliefmesh.engine.sync.Replica
+import reliefmesh.engine.sync.Workers
 
 /**
  * One virtual phone: a [Replica] with its own identity and clock, and one
@@ -13,7 +14,13 @@ import reliefmesh.engine.sync.Replica
  * the same phone id on every run (design rule 7). Its clock is the scheduler's
  * virtual clock, so the phone sees simulated time, not wall time.
  */
-class SimPhone(val number: Int, scheduler: Scheduler, bandwidth: Bandwidth = Bandwidth.UNLIMITED) {
+class SimPhone(
+    val number: Int,
+    scheduler: Scheduler,
+    bandwidth: Bandwidth = Bandwidth.UNLIMITED,
+    /** Where this phone's links check received records; a shared [WorkerPool] speeds up big runs (ADR-014). */
+    val workers: Workers = Workers.SEQUENTIAL,
+) {
     private val identity = PhoneIdentity.fromSeed(number.toLong())
 
     val replica = Replica(Author(identity, HybridLogicalClock(scheduler.clock, identity.nodeId)))
