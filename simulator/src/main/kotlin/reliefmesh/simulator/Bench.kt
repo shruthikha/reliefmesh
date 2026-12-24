@@ -275,14 +275,14 @@ object Bench {
 
     private fun percent(part: Long, whole: Long): String = if (whole == 0L) "" else number(100.0 * part / whole)
 
-    /** The step 2.7 columns in their old order, then the step 2.8 ones (ADR-020). */
+    /** The step 2.7 columns in their old order, then the step 2.8 ones (ADR-020, ADR-021). */
     const val RUNS_HEADER =
         "scenario,phones,seed,link_break_rate,outage_chance,records,sos_records," +
             "link_breaks,outages,failures,last_edit_s,converged_s,convergence_after_last_edit_s," +
             "missing_at_end,duplicated,bookkeeping_errors,syncs,messages_sent,bytes_sent," +
             "records_sent,records_full_state,redundant_records,sos_t90_s,normal_t90_s," +
             "protocol,edits,matched_pairs,contact_limit_s,overhead_s,delivery_overhead_p50_s,delivery_overhead_p95_s," +
-            "pair_deliveries,sos_first_pct,tie_pct,normal_first_pct,sos_lead_p50_s"
+            "pair_deliveries,sos_first_pct,tie_pct,normal_first_pct,sos_lead_p50_s,control_bytes"
 
     fun runsRow(r: RunResult): String {
         val s = r.scenario
@@ -299,7 +299,7 @@ object Bench {
             seconds(m.overheadP50Millis), seconds(m.overheadP95Millis),
             if (p.pairs == 0) "" else p.deliveries,
             percent(p.sosFirst, p.deliveries), percent(p.ties, p.deliveries), percent(p.normalFirst, p.deliveries),
-            seconds(p.sosLeadP50Millis),
+            seconds(p.sosLeadP50Millis), x.controlBytesSent,
         ).joinToString(",")
     }
 

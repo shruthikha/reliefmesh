@@ -54,6 +54,10 @@ class MetricsRecorder(private val scheduler: Scheduler, private val phones: List
         private set
     var bytesSent = 0L
         private set
+
+    /** Bytes of messages that carried no records: Hello and Done (ADR-021 dots make Hellos bigger). */
+    var controlBytesSent = 0L
+        private set
     var recordsSent = 0L
         private set
 
@@ -87,6 +91,7 @@ class MetricsRecorder(private val scheduler: Scheduler, private val phones: List
     override fun messageSent(from: SimPhone, bytes: Int, records: Int) {
         messagesSent++
         bytesSent += bytes
+        if (records == 0) controlBytesSent += bytes
         recordsSent += records
     }
 
