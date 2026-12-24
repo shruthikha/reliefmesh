@@ -56,6 +56,13 @@ Option 3.
 - When phone p learns something (its own write, or a message over link L),
   each of p's other open links gets a follow-up. L itself does not: that peer
   already has it.
+- News learned over a link is passed on once p's side of that sync is
+  complete (it got Done and adopted the peer's summary), or when the link
+  closes first. Passing it on as soon as the records arrived made p's next
+  Hellos understate what it holds, and peers sent the records back: at 500
+  phones (seed 1) that version sent 1,380,822 records, 1,318,135 of them
+  redundant. Waiting for Done costs one more message per hop (about 20 ms);
+  it cut records sent to 1,088,597 and convergence from 11.6 s to 9.9 s.
 - **At most one sync in flight per link, plus one follow-up.** A finished link
   restarts now. A link still syncing restarts when it finishes, once, however
   much news arrived meanwhile. A sync takes tens of milliseconds, so a link

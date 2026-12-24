@@ -41,9 +41,10 @@ fun interface Latency {
  * and Records message delivered (ADR-016). It only reads, so it does not
  * change the run.
  *
- * Sync on change (ADR-019): [onLearned] is called when a message taught a
- * phone something new (its replica's change count moved), and [onFinished]
- * once, when the sync is over. [Mobility] uses them to pass news on at once.
+ * Sync on change (ADR-019): [onLearned] is called when a phone learned
+ * something new over this link (its replica's change count moved), once its
+ * side of the sync is complete, or when the link closes first. [onFinished]
+ * is called once, when the sync is over. [Mobility] uses them to pass news on.
  */
 class SimLink(
     private val scheduler: Scheduler,
@@ -90,6 +91,10 @@ class SimLink(
 
     private var finishReported = false
 
+    /** Phones that learned something over this link and have not passed it on yet. */
+    private var aHasNews = false
+    private var bHasNews = false
+
     /** Starts the sync conversation on both ends. Call once. */
     fun start() {
         startedAtMillis = scheduler.nowMillis
@@ -104,6 +109,25 @@ class SimLink(
         isOpen = false
         a.radio.forget(toB)
         b.radio.forget(toA)
+        // Cut short before Done: what arrived is held but unpromised. Pass it on now.
+        passOnNews(a)
+        passOnNews(b)
+    }
+
+    /**
+     * Tells [onLearned] that [phone] has news, once. Called when the phone's
+     * side of the sync is complete (it got Done and adopted the peer's summary,
+     * so its next Hellos promise the news and nobody sends it back), or when
+     * the link closes first.
+     */
+    private fun passOnNews(phone: SimPhone) {
+        if (phone === a && aHasNews) {
+            aHasNews = false
+            onLearned(a)
+        } else if (phone === b && bHasNews) {
+            bHasNews = false
+            onLearned(b)
+        }
     }
 
     private fun carry(bytes: ByteArray, priority: SendPriority, lane: Direction, receive: (ByteArray) -> Unit) {
@@ -131,7 +155,11 @@ class SimLink(
                 close()
             }
             // Records accepted before a protocol error are kept, so they are news too.
-            if (lane.to.replica.changeCount != changesBefore) onLearned(lane.to)
+            if (lane.to.replica.changeCount != changesBefore) {
+                if (lane.to === a) aHasNews = true else bHasNews = true
+            }
+            val session = if (lane.to === a) sessionA else sessionB
+            if (!isOpen || session.isComplete) passOnNews(lane.to)
             if (isOpen && !finishReported && isFinished) {
                 finishReported = true
                 onFinished()
