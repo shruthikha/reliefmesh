@@ -1,6 +1,6 @@
 # ADR-015: Resync links that stay in range
 
-Status: Accepted (2026-12-23)
+Status: Accepted (2026-12-23). Fallback narrowed on 2026-12-24 (see the end).
 
 ## Context
 
@@ -43,3 +43,26 @@ finished link, which has nothing queued or in flight, and opens a new one.
   never agree, and the pair resyncs every tick. The cost is bounded (one sync
   per second per pair), and such records are rare.
 - Step 2.7 measures how fast records spread with this rule in place.
+
+## Update (2026-12-24): fallback only for unpromised records
+
+Profiling the step 2.7 benchmarks showed the 10 s fallback firing on every
+finished link, though in most cases nothing could be missing: about half of
+all syncs at 500 phones.
+
+If two phones' summaries are equal, their stores can only differ by records
+one of them holds but its summary does not promise: records that arrived in
+a sync that broke before Done. Without such records, the stores are provably
+the same. The fallback now fires (still at most every `resyncMillis`) only
+when one of the two phones holds an unpromised record.
+
+- Syncs at 250 phones fell from 43,886 to 17,861; convergence times did not change.
+- The quiet-pair test now expects one sync in 60 s, not seven.
+- A new test makes exactly the case the fallback exists for: Bob gets a
+  record from a sync that breaks before Done, so his summary still equals
+  Carol's. Carol gets the record at the fallback, 10 s after their last sync.
+  With the fallback turned off, that test fails.
+- A record that stays unpromised everywhere (no phone holding it ever completes
+  a sync with its writer's chain) is resent at most every 10 s per pair. That
+  is the same bound as before.
+

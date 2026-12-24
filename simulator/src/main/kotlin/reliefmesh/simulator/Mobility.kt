@@ -126,9 +126,11 @@ class WaypointWalker(
  *
  * Resync (ADR-015): a link syncs once, when it starts. A pair that stays in
  * range starts a fresh sync on the next tick after its last one finished if
- * the two phones' summaries differ (one of them has learned something since),
- * and in any case every [resyncMillis], to pass on records that arrived in a
- * sync that broke before Done and so are not in any summary.
+ * the two phones' summaries differ (one of them has learned something since).
+ * If they agree, it resyncs every [resyncMillis] only while one of them holds
+ * records its summary does not promise: records that arrived in a sync that
+ * broke before Done. Otherwise the two stores are the same and there is
+ * nothing to send.
  *
  * Each phone has its own random numbers, seeded from [seed] and its number,
  * so one phone's walk does not depend on how many numbers another phone drew.
@@ -148,7 +150,7 @@ class Mobility(
     private val outageChancePerStep: Double = 0.0,
     /** How many steps an outage lasts, picked at random from this range. */
     private val outageSteps: IntRange = 1..1,
-    /** A finished link whose phones' summaries agree still resyncs this often. */
+    /** A finished link whose phones' summaries agree resyncs this often, while either holds unpromised records. */
     private val resyncMillis: Long = 10_000,
     /** How phones move; the random walk by default (ADR-011), random waypoint for benchmarks (ADR-017). */
     movement: MovementModel = MovementModel.RANDOM_WALK,
@@ -228,6 +230,9 @@ class Mobility(
 
     private fun updateLinks() {
         val rangeSquared = radioRangeMeters * radioRangeMeters
+        // Worked out once per tick, and only for phones a finished link asks about.
+        val unpromised = arrayOfNulls<Boolean>(phones.size)
+        fun holdsUnpromised(i: Int): Boolean = unpromised[i] ?: phones[i].holdsUnpromisedRecords().also { unpromised[i] = it }
         for (i in phones.indices) {
             for (j in i + 1 until phones.size) {
                 val usable = phones[i].online && phones[j].online &&
@@ -236,7 +241,7 @@ class Mobility(
                 if (usable) {
                     if (link == null || !link.isOpen) {
                         links[i][j] = startLink(i, j)
-                    } else if (link.isFinished && needsResync(link, phones[i], phones[j])) {
+                    } else if (link.isFinished && needsResync(link, i, j, ::holdsUnpromised)) {
                         link.close() // finished, so nothing is queued or in flight
                         links[i][j] = startLink(i, j)
                     }
@@ -256,8 +261,20 @@ class Mobility(
     /**
      * After a complete sync each phone has adopted the other's summary, so they
      * are equal. If they differ now, one phone has learned something since.
+     *
+     * If they are equal, the two stores can still differ only by records one
+     * phone holds but its summary does not promise (they arrived in a sync that
+     * broke before Done). Only then is the slow fallback resync worth it.
      */
-    private fun needsResync(link: SimLink, a: SimPhone, b: SimPhone): Boolean =
-        a.replica.summary != b.replica.summary ||
-            scheduler.nowMillis - link.startedAtMillis >= resyncMillis
+    private fun needsResync(link: SimLink, i: Int, j: Int, holdsUnpromised: (Int) -> Boolean): Boolean {
+        if (phones[i].replica.summary != phones[j].replica.summary) return true
+        if (scheduler.nowMillis - link.startedAtMillis < resyncMillis) return false
+        return holdsUnpromised(i) || holdsUnpromised(j)
+    }
+
+    /** True if this phone holds a record with an edit its summary does not cover (ADR-007). */
+    private fun SimPhone.holdsUnpromisedRecords(): Boolean {
+        val summary = replica.summary
+        return replica.records.any { record -> record.version.entries.any { !summary.covers(it) } }
+    }
 }

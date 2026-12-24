@@ -127,7 +127,7 @@ class MobilityTest {
     }
 
     @Test
-    fun `a quiet pair resyncs only at the fallback interval`() {
+    fun `a pair with nothing new does not resync`() {
         val scheduler = Scheduler()
         val alice = SimPhone(1, scheduler)
         val bob = SimPhone(2, scheduler)
@@ -141,9 +141,40 @@ class MobilityTest {
         mobility.start()
         scheduler.runUntil(60_000)
 
-        // The first sync at 0 s, then one every 10 s: 10, 20, ..., 60 s.
-        assertEquals(7, mobility.syncsStarted)
+        // Equal summaries and nothing unpromised: the stores are the same.
+        assertEquals(1, mobility.syncsStarted)
         assertEquals(alice.ids(), bob.ids())
+    }
+
+    @Test
+    fun `a record from a sync that broke before Done is passed on by the fallback resync`() {
+        val scheduler = Scheduler()
+        val alice = SimPhone(1, scheduler)
+        val bob = SimPhone(2, scheduler)
+        val carol = SimPhone(3, scheduler)
+        // Bob and Carol stand together and sync at once; their summaries then agree.
+        val mobility = Mobility(
+            scheduler, listOf(bob, carol), Zone(10.0, 10.0), 1, 100.0, Latency.constant(10),
+            minSpeedMetresPerSecond = 0.0, maxSpeedMetresPerSecond = 0.0,
+            resyncMillis = 10_000,
+        )
+        mobility.start()
+        scheduler.runUntil(2_000)
+
+        // Alice passes by. The link closes the moment her record reaches Bob, so
+        // her Done (the next event) is lost: Bob holds the record unpromised.
+        val record = alice.writeRescue()
+        val link = SimLink(scheduler, alice, bob, Latency.constant(10))
+        link.start()
+        while (record !in bob.ids()) check(scheduler.runNext()) { "the record never reached Bob" }
+        link.close()
+        scheduler.runUntil(3_000)
+        assertEquals(bob.replica.summary, carol.replica.summary, "but his summary does not promise it")
+
+        scheduler.runUntil(9_500)
+        assertFalse(record in carol.ids(), "equal summaries: no resync before the fallback")
+        scheduler.runUntil(11_000) // the fallback, 10 s after Bob and Carol's last sync
+        assertTrue(record in carol.ids(), "the fallback resync should pass the record on")
     }
 
     @Test
