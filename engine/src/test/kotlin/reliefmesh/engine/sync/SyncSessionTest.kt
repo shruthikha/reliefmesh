@@ -208,5 +208,27 @@ class SyncSessionTest {
         assertEquals(1, mallory.recordsRejected)
         assertTrue(phoneB.records.isEmpty())
         assertEquals(VersionVector.EMPTY, phoneB.summary)
+        assertEquals(0, phoneB.changeCount, "a rejected record teaches nothing")
+    }
+
+    @Test
+    fun `the change count grows with new records and newer edits, not with copies`() {
+        val sos = sos(phoneA)
+        person(phoneA, "Maria")
+        assertEquals(2, phoneA.changeCount, "two local writes")
+
+        InMemoryLink.sync(phoneA, phoneB)
+        assertEquals(2, phoneB.changeCount, "two new records")
+        assertEquals(2, phoneA.changeCount, "A learned nothing")
+
+        clock.advance(1_000)
+        phoneA.writeLocal(sos.withStatus(RescueStatus.RESOLVED, phoneA.author))
+        InMemoryLink.sync(phoneA, phoneB)
+        assertEquals(3, phoneB.changeCount, "one newer edit")
+
+        // The same record again, as a resend after a dropped link would bring it.
+        val copy = phoneA[sos.id]!!
+        assertTrue(phoneB.receiveRemote(RecordCodec.encode(copy)))
+        assertEquals(3, phoneB.changeCount, "a copy of what B holds is not news")
     }
 }

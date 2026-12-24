@@ -45,6 +45,15 @@ class Replica(
     var summary: VersionVector = VersionVector.EMPTY
         private set
 
+    /**
+     * How many times the store gained something new: a record it did not hold,
+     * or an edit newer than its copy. A redundant copy does not count. The link
+     * owner compares it before and after a message to see if this phone learned
+     * something worth passing on at once (ADR-019).
+     */
+    var changeCount: Long = 0
+        private set
+
     /** All records, sorted by id. */
     val records: Collection<Record> get() = store.values
 
@@ -64,6 +73,7 @@ class Replica(
         require(record.verify(keys)) { "Record ${record.id} has a missing or invalid signature" }
         store[record.id] = store[record.id]?.mergeWith(record) ?: record
         summary = summary.withSeen(myLatest)
+        changeCount++
     }
 
     /**
@@ -139,6 +149,7 @@ class Replica(
             return false
         }
         store[record.id] = merged
+        if (existing == null || record.version.newerThan(existing.version).isNotEmpty()) changeCount++
         return true
     }
 
