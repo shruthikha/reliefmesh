@@ -3,12 +3,40 @@ package reliefmesh.simulator
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.random.Random
+
+/** How one phone moves, one step at a time, using its own seeded random numbers. */
+interface Movement {
+    /** A starting position. */
+    fun startPosition(): Position
+
+    /** The next position after one step from [from]. */
+    fun next(from: Position): Position
+}
+
+/** Makes one [Movement] per phone. [Mobility] passes each phone its own [Random]. */
+fun interface MovementModel {
+    fun create(zone: Zone, random: Random, minSpeed: Double, maxSpeed: Double, stepSeconds: Double): Movement
+
+    companion object {
+        /** A new random heading every step (ADR-011). Phones stay close to where they started. */
+        val RANDOM_WALK = MovementModel(::Walker)
+
+        /** Walk straight to a random destination, pause, repeat (ADR-017). Phones cross the zone. */
+        val RANDOM_WAYPOINT = MovementModel { zone, random, minSpeed, maxSpeed, stepSeconds ->
+            WaypointWalker(zone, random, minSpeed, maxSpeed, stepSeconds)
+        }
+    }
+}
 
 /**
  * A seeded random walk for one phone. Each step the phone picks a random
  * heading and moves at its own fixed speed. Speed is chosen once, at
  * construction, from [minSpeed]..[maxSpeed] metres per second.
+ *
+ * Because the heading changes every step, the distance covered grows only with
+ * the square root of time: about 9 m in two minutes at 1 m/s (ADR-017).
  */
 class Walker(
     private val zone: Zone,
@@ -16,7 +44,7 @@ class Walker(
     minSpeed: Double,
     maxSpeed: Double,
     private val stepSeconds: Double,
-) {
+) : Movement {
     init {
         require(minSpeed >= 0 && maxSpeed >= minSpeed) { "speeds must satisfy 0 <= min <= max" }
         require(stepSeconds > 0) { "step must be positive" }
@@ -24,15 +52,69 @@ class Walker(
 
     private val speed = minSpeed + random.nextDouble() * (maxSpeed - minSpeed)
 
-    /** The next position after one step from [from]. */
-    fun next(from: Position): Position {
+    override fun next(from: Position): Position {
         val heading = random.nextDouble() * 2 * PI
         val distance = speed * stepSeconds
         return zone.reflected(from.x + cos(heading) * distance, from.y + sin(heading) * distance)
     }
 
-    /** A starting position, drawn from this walker's own random numbers. */
-    fun startPosition(): Position = zone.randomPosition(random)
+    override fun startPosition(): Position = zone.randomPosition(random)
+}
+
+/**
+ * The random waypoint model, the usual one in mobile-network research
+ * (ADR-017): pick a random destination in the zone and a speed from
+ * [minSpeed]..[maxSpeed], walk there in a straight line, pause for up to
+ * [maxPauseSeconds], and repeat. Phones cross the zone, so groups that start
+ * apart meet.
+ */
+class WaypointWalker(
+    private val zone: Zone,
+    private val random: Random,
+    private val minSpeed: Double,
+    private val maxSpeed: Double,
+    private val stepSeconds: Double,
+    private val maxPauseSeconds: Double = 30.0,
+) : Movement {
+    init {
+        require(minSpeed > 0 && maxSpeed >= minSpeed) { "speeds must satisfy 0 < min <= max" }
+        require(stepSeconds > 0) { "step must be positive" }
+        require(maxPauseSeconds >= 0) { "pause must not be negative" }
+    }
+
+    private lateinit var destination: Position
+    private var speed = 0.0
+    private var pauseStepsLeft = 0
+
+    override fun startPosition(): Position {
+        val start = zone.randomPosition(random)
+        newLeg()
+        return start
+    }
+
+    override fun next(from: Position): Position {
+        if (pauseStepsLeft > 0) {
+            pauseStepsLeft--
+            return from
+        }
+        val stepLength = speed * stepSeconds
+        val dx = destination.x - from.x
+        val dy = destination.y - from.y
+        val remaining = sqrt(dx * dx + dy * dy)
+        if (remaining <= stepLength) {
+            // Arrived: rest a while, then head somewhere new.
+            val arrived = destination
+            pauseStepsLeft = (random.nextDouble() * maxPauseSeconds / stepSeconds).toInt()
+            newLeg()
+            return arrived
+        }
+        return Position(from.x + dx / remaining * stepLength, from.y + dy / remaining * stepLength)
+    }
+
+    private fun newLeg() {
+        destination = zone.randomPosition(random)
+        speed = minSpeed + random.nextDouble() * (maxSpeed - minSpeed)
+    }
 }
 
 /**
@@ -68,6 +150,8 @@ class Mobility(
     private val outageSteps: IntRange = 1..1,
     /** A finished link whose phones' summaries agree still resyncs this often. */
     private val resyncMillis: Long = 10_000,
+    /** How phones move; the random walk by default (ADR-011), random waypoint for benchmarks (ADR-017). */
+    movement: MovementModel = MovementModel.RANDOM_WALK,
 ) {
     init {
         require(radioRangeMeters >= 0) { "radio range must not be negative" }
@@ -86,8 +170,8 @@ class Mobility(
     /** Once false, no tick runs again and no new links start. Links already open run until they end. */
     private var running = true
 
-    private val walkers: List<Walker> = phones.map { phone ->
-        Walker(
+    private val walkers: List<Movement> = phones.map { phone ->
+        movement.create(
             zone,
             Random(seed * 1_000_003L + phone.number),
             minSpeedMetresPerSecond,
