@@ -1,6 +1,8 @@
 # ADR-007: Delta sync protocol as a sans-I/O state machine
 
-Status: Accepted (2026-12-20)
+Status: Accepted (2026-12-20). Updated by ADR-021: Hello also lists the
+edits a phone holds beyond its summary ("dots"), so a resumed sync no longer
+resends what already arrived.
 
 ## Context
 

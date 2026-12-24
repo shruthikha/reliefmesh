@@ -1,6 +1,7 @@
 package reliefmesh.engine.sync
 
 import reliefmesh.engine.clock.ClockDriftException
+import reliefmesh.engine.clock.HlcTimestamp
 import reliefmesh.engine.clock.HybridLogicalClock
 import reliefmesh.engine.crypto.KeyRing
 import reliefmesh.engine.crypto.PhoneKey
@@ -77,14 +78,41 @@ class Replica(
     }
 
     /**
-     * Records the peer with summary [peer] is missing: every record holding an
-     * edit the peer has not seen. SOS first (design rule 3), then by id, so the
-     * order is the same on every run (design rule 7).
+     * Records the peer with summary [peer] and dots [peerDots] is missing: every
+     * record holding an edit the peer has neither promised nor listed. SOS first
+     * (design rule 3), then by id, so the order is the same on every run (design rule 7).
+     *
+     * Why a record made only of promised or listed edits can be skipped
+     * (ADR-021): records travel and merge as whole states, so a copy that holds
+     * writer w's edit at t holds everything w's own copy held at t. If the peer
+     * holds each writer's latest edit in our copy, its copy already includes ours.
      */
-    fun missingFor(peer: VersionVector): List<Record> =
+    fun missingFor(peer: VersionVector, peerDots: Set<HlcTimestamp> = emptySet()): List<Record> =
         store.values
-            .filter { it.version.newerThan(peer).isNotEmpty() }
+            .filter { record -> record.version.entries.any { !peer.covers(it) && it !in peerDots } }
             .sortedWith(compareBy<Record>({ it.priority.ordinal }, { it.id }))
+
+    private var dotsCache: List<HlcTimestamp> = emptyList()
+    private var dotsCacheKey: Pair<Long, VersionVector>? = null
+
+    /**
+     * The dots (ADR-021): edits this phone holds that its [summary] does not
+     * promise, such as records from a sync that broke before Done, or still in
+     * progress. Each is the latest edit of one writer in one held record. Newest
+     * first, so that if not all fit in a Hello, the ones a peer is most likely
+     * to be sending right now go first.
+     */
+    fun dots(): List<HlcTimestamp> {
+        val key = changeCount to summary
+        if (key != dotsCacheKey) {
+            dotsCache = store.values
+                .flatMap { record -> record.version.entries.filter { !summary.covers(it) } }
+                .distinct()
+                .sortedDescending()
+            dotsCacheKey = key
+        }
+        return dotsCache
+    }
 
     /** The public keys needed to check [record]: one per phone that wrote in it. */
     fun keysFor(record: Record): List<PhoneKey> = record.version.writers.map { checkNotNull(keys[it]) }

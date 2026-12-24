@@ -1,5 +1,6 @@
 package reliefmesh.engine.sync
 
+import reliefmesh.engine.clock.HlcTimestamp
 import reliefmesh.engine.crypto.PhoneKey
 import reliefmesh.engine.record.Priority
 import reliefmesh.engine.record.RecordCodec
@@ -12,9 +13,10 @@ import reliefmesh.engine.version.VersionVector
  * when connected, then [onMessage] for every message that arrives; replies go
  * out through [transport]. Both phones run the same code at the same time:
  *
- *     start():        send Hello(my summary)
+ *     start():        send Hello(my summary, my dots)
  *     on Hello:       send Records the peer is missing (SOS first, in their
- *                     own messages), then Done
+ *                     own messages), then Done. A record made only of edits
+ *                     the peer promised or listed in its dots is skipped (ADR-021).
  *     on Records:     merge each record into the replica
  *     on Done:        all promised records arrived: adopt the peer's summary
  *
@@ -45,7 +47,7 @@ class SyncSession(
     fun start() {
         check(!started) { "start() called twice" }
         started = true
-        send(SyncMessage.Hello(replica.summary))
+        send(SyncMessage.Hello.fitting(replica.summary, replica.dots()))
     }
 
     /** @throws SyncProtocolException if the peer breaks the protocol; drop the link. */
@@ -56,16 +58,16 @@ class SyncSession(
             throw SyncProtocolException("Undecodable message (${bytes.size} bytes)", e)
         }
         when (message) {
-            is SyncMessage.Hello -> onHello(message.summary)
+            is SyncMessage.Hello -> onHello(message.summary, message.dots.toSet())
             is SyncMessage.Records -> onRecords(message)
             SyncMessage.Done -> onDone()
         }
     }
 
-    private fun onHello(summary: VersionVector) {
+    private fun onHello(summary: VersionVector, dots: Set<HlcTimestamp>) {
         if (peerSummary != null) throw SyncProtocolException("Second Hello")
         peerSummary = summary
-        sendMissingRecords(summary)
+        sendMissingRecords(summary, dots)
         send(SyncMessage.Done)
         sentDone = true
     }
@@ -101,7 +103,7 @@ class SyncSession(
      * is then small, gets [SendPriority.SOS] in the phone's send queue, and
      * does not wait for normal records to be transmitted with it.
      */
-    private fun sendMissingRecords(peer: VersionVector) {
+    private fun sendMissingRecords(peer: VersionVector, peerDots: Set<HlcTimestamp>) {
         val budget = SyncMessageCodec.MAX_MESSAGE_BYTES - MESSAGE_OVERHEAD_BYTES
         var batch = mutableListOf<EncodedRecord>()
         var batchKeys = sortedMapOf<String, PhoneKey>()
@@ -116,7 +118,7 @@ class SyncSession(
             batchBytes = 0
         }
 
-        for (record in replica.missingFor(peer)) {
+        for (record in replica.missingFor(peer, peerDots)) {
             val bytes = RecordCodec.encode(record)
             val keys = replica.keysFor(record)
             // Size of adding this record to the current batch: keys already in it are free.
