@@ -114,6 +114,17 @@ class BenchTest {
     }
 
     @Test
+    fun `with sync on change off, a run is exactly the step 2_7 run`() {
+        // docs/bench/runs.csv from step 2.7, row "baseline,100,2".
+        val r = Bench.run(Scenario("baseline", 100, 2, syncOnChange = false))
+        assertEquals(30_052L, r.summary.convergedMillis)
+        assertEquals(5_006L, r.metrics.syncsStarted)
+        assertEquals(23_448L, r.metrics.messagesSent)
+        assertEquals(6_112_323L, r.metrics.bytesSent)
+        assertEquals(7_048L, r.summary.sosT90Millis)
+    }
+
+    @Test
     fun `CSV numbers use a dot whatever the machine's language`() {
         val saved = Locale.getDefault()
         try {

@@ -44,6 +44,8 @@ data class Scenario(
     val latencyMillis: Long = 20,
     /** Fallback resync for unpromised records (ADR-015). DIAGNOSTIC knob for step 2.8. */
     val resyncMillis: Long = 10_000,
+    /** Pass news on at once (ADR-019). Off reproduces the step 2.7 protocol, for before/after runs. */
+    val syncOnChange: Boolean = true,
 ) {
     /** Side of the square zone, in metres, for the chosen density. */
     val zoneSideMeters: Double get() = sqrt(phones * PI * radioRangeMeters * radioRangeMeters / meanNeighbours)
@@ -96,7 +98,7 @@ object Bench {
                 } else {
                     MissingPerson.create(author, "Person $k", here)
                 }
-                writer.replica.writeLocal(record)
+                writer.writeLocal(record)
                 metrics.written(writer, record)
             }
         }
@@ -112,7 +114,7 @@ object Bench {
             scheduler, phones, Zone(scenario.zoneSideMeters, scenario.zoneSideMeters), scenario.seed,
             scenario.radioRangeMeters, Latency.constant(scenario.latencyMillis),
             faults = faults, outageChancePerStep = scenario.outageChance, outageSteps = 5..30,
-            resyncMillis = scenario.resyncMillis,
+            resyncMillis = scenario.resyncMillis, syncOnChange = scenario.syncOnChange,
             observer = metrics, movement = MovementModel.RANDOM_WAYPOINT,
         )
         watch(scheduler, phones)

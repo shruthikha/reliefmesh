@@ -40,6 +40,10 @@ fun interface Latency {
  * Metrics: an [observer] hears about every sync started, message sent, fault
  * and Records message delivered (ADR-016). It only reads, so it does not
  * change the run.
+ *
+ * Sync on change (ADR-019): [onLearned] is called when a message taught a
+ * phone something new (its replica's change count moved), and [onFinished]
+ * once, when the sync is over. [Mobility] uses them to pass news on at once.
  */
 class SimLink(
     private val scheduler: Scheduler,
@@ -48,6 +52,8 @@ class SimLink(
     private val latency: Latency,
     private val faults: LinkFaults = LinkFaults.NONE,
     private val observer: LinkObserver = LinkObserver.NONE,
+    private val onLearned: (SimPhone) -> Unit = {},
+    private val onFinished: () -> Unit = {},
 ) {
     /**
      * One direction of the link. It is the radio's lane for this direction, and
@@ -82,6 +88,8 @@ class SimLink(
     var startedAtMillis: Long = -1
         private set
 
+    private var finishReported = false
+
     /** Starts the sync conversation on both ends. Call once. */
     fun start() {
         startedAtMillis = scheduler.nowMillis
@@ -112,6 +120,7 @@ class SimLink(
         lane.lastArrivalMillis = arrival
         scheduler.at(arrival) {
             if (!isOpen) return@at
+            val changesBefore = lane.to.replica.changeCount
             try {
                 if (records.isNullOrEmpty()) {
                     receive(bytes)
@@ -120,6 +129,12 @@ class SimLink(
                 }
             } catch (e: SyncProtocolException) {
                 close()
+            }
+            // Records accepted before a protocol error are kept, so they are news too.
+            if (lane.to.replica.changeCount != changesBefore) onLearned(lane.to)
+            if (isOpen && !finishReported && isFinished) {
+                finishReported = true
+                onFinished()
             }
         }
     }

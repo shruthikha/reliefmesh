@@ -3,6 +3,7 @@ package reliefmesh.simulator
 import reliefmesh.engine.clock.HybridLogicalClock
 import reliefmesh.engine.crypto.PhoneIdentity
 import reliefmesh.engine.record.Author
+import reliefmesh.engine.record.Record
 import reliefmesh.engine.sync.RecordVerifier
 import reliefmesh.engine.sync.Replica
 import reliefmesh.engine.sync.Workers
@@ -40,6 +41,15 @@ class SimPhone(
     /** False while the phone is switched off or out of reach. An offline phone has no links; its records stay. */
     var online: Boolean = true
         internal set
+
+    /** Called after every [writeLocal]. [Mobility] sets it, to pass the news on at once (ADR-019). */
+    internal var onLocalWrite: () -> Unit = {}
+
+    /** Saves a record this phone created or edited, and tells [Mobility] so its links can pass it on. */
+    fun writeLocal(record: Record) {
+        replica.writeLocal(record)
+        onLocalWrite()
+    }
 
     override fun toString(): String = "SimPhone($number, $nodeId)"
 }
