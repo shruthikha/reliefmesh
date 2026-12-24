@@ -1,6 +1,8 @@
 # ADR-011: Mobility as scheduled ticks, with links decided by distance
 
-Status: Accepted (2026-12-20)
+Status: Accepted (2026-12-20). Updated by ADR-017: the random walk barely moves
+phones (distance grows with the square root of time), so benchmarks use random
+waypoint instead. The walk stays the default for tests.
 
 ## Context
 

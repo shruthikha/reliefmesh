@@ -1,5 +1,11 @@
 package reliefmesh.simulator
 
+import reliefmesh.engine.record.Record
+import reliefmesh.engine.record.RecordCodec
+import reliefmesh.engine.record.RecordId
+import reliefmesh.engine.sync.SendPriority
+import reliefmesh.engine.sync.SyncMessage
+import reliefmesh.engine.sync.SyncMessageCodec
 import reliefmesh.engine.sync.SyncProtocolException
 import reliefmesh.engine.sync.SyncSession
 
@@ -30,6 +36,10 @@ fun interface Latency {
  * Closing: [close] drops everything still queued or in flight, and nothing more
  * is sent. A sync cut short this way leaves the phones in the state ADR-007
  * describes. If a session breaks the protocol, the link closes itself.
+ *
+ * Metrics: an [observer] hears about every sync started, message sent, fault
+ * and Records message delivered (ADR-016). It only reads, so it does not
+ * change the run.
  */
 class SimLink(
     private val scheduler: Scheduler,
@@ -37,21 +47,27 @@ class SimLink(
     private val b: SimPhone,
     private val latency: Latency,
     private val faults: LinkFaults = LinkFaults.NONE,
+    private val observer: LinkObserver = LinkObserver.NONE,
 ) {
     /**
      * One direction of the link. It is the radio's lane for this direction, and
      * remembers when its last message arrives, so later messages cannot overtake it.
      */
-    private inner class Direction(private val receiver: () -> SyncSession) : Outlet {
+    private inner class Direction(
+        val from: SimPhone,
+        val to: SimPhone,
+        private val receiver: () -> SyncSession,
+    ) : Outlet {
         var lastArrivalMillis: Long = 0
 
         override val isOpen: Boolean get() = this@SimLink.isOpen
 
-        override fun onSent(message: ByteArray) = carry(message, this) { receiver().onMessage(it) }
+        override fun onSent(message: ByteArray, priority: SendPriority) =
+            carry(message, priority, this) { receiver().onMessage(it) }
     }
 
-    private val toA = Direction { sessionA }
-    private val toB = Direction { sessionB }
+    private val toA = Direction(from = b, to = a) { sessionA }
+    private val toB = Direction(from = a, to = b) { sessionB }
 
     private val sessionA: SyncSession = SyncSession(a.replica, a.workers) { bytes, priority -> a.radio.send(toB, bytes, priority) }
     private val sessionB: SyncSession = SyncSession(b.replica, b.workers) { bytes, priority -> b.radio.send(toA, bytes, priority) }
@@ -62,8 +78,14 @@ class SimLink(
     /** True once both phones have sent and received everything: the sync is over, though the link stays open. */
     val isFinished: Boolean get() = sessionA.isComplete && sessionB.isComplete
 
+    /** Virtual time at which [start] was called. */
+    var startedAtMillis: Long = -1
+        private set
+
     /** Starts the sync conversation on both ends. Call once. */
     fun start() {
+        startedAtMillis = scheduler.nowMillis
+        observer.syncStarted(a, b)
         sessionA.start()
         sessionB.start()
     }
@@ -76,9 +98,13 @@ class SimLink(
         b.radio.forget(toA)
     }
 
-    private fun carry(bytes: ByteArray, lane: Direction, receive: (ByteArray) -> Unit) {
+    private fun carry(bytes: ByteArray, priority: SendPriority, lane: Direction, receive: (ByteArray) -> Unit) {
         if (!isOpen) return
+        // Decoded only for an observer, and only Records messages: Hello and Done are CONTROL.
+        val records = if (observer === LinkObserver.NONE || priority == SendPriority.CONTROL) null else recordsIn(bytes)
+        observer.messageSent(lane.from, bytes.size, records?.size ?: 0)
         if (faults.breaksBeforeNextMessage()) {
+            observer.linkBroke()
             close()
             return
         }
@@ -87,10 +113,48 @@ class SimLink(
         scheduler.at(arrival) {
             if (!isOpen) return@at
             try {
-                receive(bytes)
+                if (records.isNullOrEmpty()) {
+                    receive(bytes)
+                } else {
+                    deliverObserved(records, lane.to) { receive(bytes) }
+                }
             } catch (e: SyncProtocolException) {
                 close()
             }
         }
+    }
+
+    /** The records a message carries, decoded; empty for Hello, Done and anything undecodable. */
+    private fun recordsIn(bytes: ByteArray): List<Record> {
+        val message = try {
+            SyncMessageCodec.decode(bytes)
+        } catch (e: Exception) {
+            return emptyList()
+        }
+        if (message !is SyncMessage.Records) return emptyList()
+        return message.records.mapNotNull {
+            try {
+                RecordCodec.decode(it.bytes)
+            } catch (e: Exception) {
+                null
+            }
+        }
+    }
+
+    /** Runs [receive], telling the observer which records were new to [to] and which told it nothing. */
+    private fun deliverObserved(records: List<Record>, to: SimPhone, receive: () -> Unit) {
+        val heldBefore = records.map { to.replica[it.id] }
+        receive()
+        val newRecords = mutableListOf<RecordId>()
+        var redundant = 0
+        records.forEachIndexed { i, record ->
+            val before = heldBefore[i]
+            if (before == null) {
+                if (to.replica[record.id] != null) newRecords += record.id
+            } else if (record.version.newerThan(before.version).isEmpty()) {
+                redundant++
+            }
+        }
+        observer.recordsDelivered(to, newRecords, redundant)
     }
 }

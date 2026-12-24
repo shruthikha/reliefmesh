@@ -28,3 +28,8 @@ tasks.test {
         events("passed", "skipped", "failed")
     }
 }
+
+// Run from the repository root, so `bench` writes to docs/bench by default.
+tasks.named<JavaExec>("run") {
+    workingDir = rootProject.projectDir
+}

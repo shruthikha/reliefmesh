@@ -3,6 +3,7 @@ package reliefmesh.simulator
 import reliefmesh.engine.clock.HybridLogicalClock
 import reliefmesh.engine.crypto.PhoneIdentity
 import reliefmesh.engine.record.Author
+import reliefmesh.engine.sync.RecordVerifier
 import reliefmesh.engine.sync.Replica
 import reliefmesh.engine.sync.Workers
 
@@ -20,10 +21,12 @@ class SimPhone(
     bandwidth: Bandwidth = Bandwidth.UNLIMITED,
     /** Where this phone's links check received records; a shared [WorkerPool] speeds up big runs (ADR-014). */
     val workers: Workers = Workers.SEQUENTIAL,
+    /** How received records are checked; a shared [VerifiedRecordCache] speeds up big runs (ADR-018). */
+    verifier: RecordVerifier = RecordVerifier.DIRECT,
 ) {
     private val identity = PhoneIdentity.fromSeed(number.toLong())
 
-    val replica = Replica(Author(identity, HybridLogicalClock(scheduler.clock, identity.nodeId)))
+    val replica = Replica(Author(identity, HybridLogicalClock(scheduler.clock, identity.nodeId)), verifier)
 
     /** The phone's single sender, shared by all its links (design rule 6). */
     val radio = Radio(scheduler, bandwidth)

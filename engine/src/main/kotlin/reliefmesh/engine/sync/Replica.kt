@@ -29,7 +29,11 @@ import reliefmesh.engine.version.VersionVector
  * - a peer's summary is merged in only after ALL its records arrived
  *   ([learnedEverythingIn], called on Done).
  */
-class Replica(val author: Author) {
+class Replica(
+    val author: Author,
+    /** How received records are checked; [RecordVerifier.DIRECT] unless the simulator says otherwise (ADR-018). */
+    private val verifier: RecordVerifier = RecordVerifier.DIRECT,
+) {
     val nodeId: String get() = author.nodeId
     val clock: HybridLogicalClock get() = author.clock
 
@@ -107,7 +111,7 @@ class Replica(val author: Author) {
         } catch (e: Exception) {
             return null
         }
-        return if (record.verify(keys)) CheckedRecord(record) else null
+        return if (verifier.verify(record, bytes, keys)) CheckedRecord(record) else null
     }
 
     /**
