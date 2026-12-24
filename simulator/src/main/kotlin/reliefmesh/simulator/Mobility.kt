@@ -152,6 +152,8 @@ class Mobility(
     private val outageSteps: IntRange = 1..1,
     /** A finished link whose phones' summaries agree resyncs this often, while either holds unpromised records. */
     private val resyncMillis: Long = 10_000,
+    /** Hears what every link does, for metrics (ADR-016). */
+    private val observer: LinkObserver = LinkObserver.NONE,
     /** How phones move; the random walk by default (ADR-011), random waypoint for benchmarks (ADR-017). */
     movement: MovementModel = MovementModel.RANDOM_WALK,
 ) {
@@ -184,6 +186,18 @@ class Mobility(
 
     /** links[i][j] for i < j: the link between phones i and j, or null when none exists. */
     private val links = Array(phones.size) { arrayOfNulls<SimLink>(phones.size) }
+
+    /** Outages from now on; [stopOutages] sets it to zero. */
+    private var outageChance = outageChancePerStep
+
+    /** How many times a phone has switched off. */
+    var outagesStarted: Int = 0
+        private set
+
+    /** No new outages from now on. Phones already off come back when their outage ends. */
+    fun stopOutages() {
+        outageChance = 0.0
+    }
 
     /** How many syncs have started, counting resyncs of a link that stayed open. */
     var syncsStarted: Int = 0
@@ -221,8 +235,9 @@ class Mobility(
         for (i in phones.indices) {
             if (offlineStepsLeft[i] > 0) {
                 offlineStepsLeft[i]--
-            } else if (outageRandom.nextDouble() < outageChancePerStep) {
+            } else if (outageRandom.nextDouble() < outageChance) {
                 offlineStepsLeft[i] = outageSteps.random(outageRandom)
+                outagesStarted++
             }
             phones[i].online = offlineStepsLeft[i] == 0
         }
@@ -255,7 +270,7 @@ class Mobility(
 
     private fun startLink(i: Int, j: Int): SimLink {
         syncsStarted++
-        return SimLink(scheduler, phones[i], phones[j], latency, faults).also { it.start() }
+        return SimLink(scheduler, phones[i], phones[j], latency, faults, observer).also { it.start() }
     }
 
     /**

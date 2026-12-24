@@ -55,7 +55,8 @@ the code, and keep the code readable over clever.
 
 - Build everything:      `./gradlew build`
 - Engine tests:          `./gradlew :engine:test`
-- Run simulator:         `./gradlew :simulator:run --args="--phones 500 --seed 42"`
+- Benchmarks (ADR-016):  `./gradlew :simulator:run --args="bench"` (over an hour; `--quick` for a check)
+- Benchmark charts:      `python docs/bench/plot.py` (matplotlib; reads docs/bench/*.csv)
 - Format/lint:           `./gradlew ktlintFormat detekt`
 
 On Windows use `gradlew.bat` in PowerShell/cmd, or `./gradlew` in Git Bash.
@@ -99,7 +100,7 @@ on the owner's laptop. Simulator-only changes test in about 1 minute.
   - [x] 2.4 Link and phone failures: seeded drops and outages; ADR-007 resend loses no records (ADR-012)
   - [x] 2.5 Priority send queue: one shared outgoing queue per phone, SOS first (design rule 6); FIFO per link, most urgent lane head first, radio with bandwidth (ADR-013)
   - [x] 2.6 Worker pool: engine merges run on workers; results applied in a fixed order to stay deterministic. Signature checks fork to a pool per Records message, merges apply in message order; 8 threads = 5.3x (ADR-014)
-  - [ ] 2.7 Metrics: convergence time, bytes sent, lost and duplicated records, written as CSV to `docs/bench/`
+  - [x] 2.7 Metrics: convergence time, bytes sent, lost and duplicated records, written as CSV to `docs/bench/` (ADR-016; also ADR-015 resync, ADR-017 random waypoint, ADR-018 verification cache). Result: 0 lost / 0 duplicated over 286,501 failures; 500 phones converge in 60 s median, 167 s p95 (target 30 s not met yet)
   - [ ] 2.8 500-phone gate: all phones agree within 30 s of the last edit, zero lost records
 - [ ] Phase 3, weeks 6-8: Android app (Nearby Connections, priority queue, 3 screens)
       Gate: 4 real phones sync with internet off

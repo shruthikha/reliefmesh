@@ -29,8 +29,8 @@ internal interface Outlet {
     /** False once the link is closed; the radio then skips this outlet's messages. */
     val isOpen: Boolean
 
-    /** The radio finished sending [message]; it is now on its way to the peer. */
-    fun onSent(message: ByteArray)
+    /** The radio finished sending [message], queued with [priority]; it is now on its way to the peer. */
+    fun onSent(message: ByteArray, priority: SendPriority)
 }
 
 /**
@@ -72,7 +72,7 @@ class Radio internal constructor(private val scheduler: Scheduler, private val b
             if (!next.lane.isOpen) continue // its link closed while it waited
             busy = true
             scheduler.after(bandwidth.transmitMillis(next.message.size)) {
-                next.lane.onSent(next.message)
+                next.lane.onSent(next.message, next.priority)
                 sendNext()
             }
             return
