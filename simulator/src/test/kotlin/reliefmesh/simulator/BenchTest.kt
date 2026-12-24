@@ -119,9 +119,26 @@ class BenchTest {
     }
 
     @Test
-    fun `with sync on change off, a run is exactly the step 2_7 run`() {
+    fun `Hello deltas cut Hello bytes and lose nothing`() {
+        val with = Bench.run(Scenario("baseline", 100, 2))
+        val without = Bench.run(Scenario("baseline", 100, 2, helloDeltas = false))
+
+        for (r in listOf(with, without)) {
+            assertEquals(0, r.summary.missingAtEnd)
+            assertEquals(0, r.summary.duplicated)
+            assertEquals(0, r.summary.bookkeepingErrors)
+            assertNotNull(r.summary.convergedMillis)
+        }
+        assertTrue(
+            with.metrics.controlBytesSent * 2 < without.metrics.controlBytesSent,
+            "Hello and Done bytes: ${with.metrics.controlBytesSent} with deltas, ${without.metrics.controlBytesSent} without",
+        )
+    }
+
+    @Test
+    fun `with sync on change and Hello deltas off, a run is exactly the step 2_7 run`() {
         // docs/bench/runs.csv from step 2.7, row "baseline,100,2".
-        val r = Bench.run(Scenario("baseline", 100, 2, syncOnChange = false))
+        val r = Bench.run(Scenario("baseline", 100, 2, syncOnChange = false, helloDeltas = false))
         assertEquals(30_052L, r.summary.convergedMillis)
         assertEquals(5_006L, r.metrics.syncsStarted)
         assertEquals(23_448L, r.metrics.messagesSent)

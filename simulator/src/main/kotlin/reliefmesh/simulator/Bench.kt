@@ -61,6 +61,8 @@ data class Scenario(
     val resyncMillis: Long = 10_000,
     /** Pass news on at once (ADR-019). Off reproduces the step 2.7 protocol, for before/after runs. */
     val syncOnChange: Boolean = true,
+    /** Hello deltas within a contact (ADR-022). Off, with sync on change off, reproduces step 2.7. */
+    val helloDeltas: Boolean = true,
 ) {
     /** Side of the square zone, in metres, for the chosen density. */
     val zoneSideMeters: Double get() = sqrt(phones * PI * radioRangeMeters * radioRangeMeters / meanNeighbours)
@@ -159,7 +161,7 @@ object Bench {
             scheduler, phones, Zone(scenario.zoneSideMeters, scenario.zoneSideMeters), scenario.seed,
             scenario.radioRangeMeters, Latency.constant(scenario.latencyMillis),
             faults = faults, outageChancePerStep = scenario.outageChance, outageSteps = 5..30,
-            resyncMillis = scenario.resyncMillis, syncOnChange = scenario.syncOnChange,
+            resyncMillis = scenario.resyncMillis, syncOnChange = scenario.syncOnChange, helloDeltas = scenario.helloDeltas,
             observer = metrics, movement = MovementModel.RANDOM_WAYPOINT,
         )
         val oracle = ContactOracle(scheduler, phones, scenario.radioRangeMeters).also { it.start(scenario.endMillis) }

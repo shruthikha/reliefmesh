@@ -5,6 +5,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
+import reliefmesh.engine.sync.Contact
 
 /** How one phone moves, one step at a time, using its own seeded random numbers. */
 interface Movement {
@@ -140,6 +141,11 @@ class WaypointWalker(
  * and one follow-up waiting, however much news arrives meanwhile. The tick
  * rules above stay, as a safety net.
  *
+ * Hello deltas (ADR-022, when [helloDeltas] is on): a contact lasts from the
+ * sync that opens a link until the link closes or breaks. Its two phones keep
+ * a [Contact] each for all syncs in it, so follow-up Hellos send only what
+ * changed. A new contact always starts with new, empty ones.
+ *
  * Each phone has its own random numbers, seeded from [seed] and its number,
  * so one phone's walk does not depend on how many numbers another phone drew.
  */
@@ -166,6 +172,8 @@ class Mobility(
     movement: MovementModel = MovementModel.RANDOM_WALK,
     /** Pass news on at once (ADR-019). Off: resync only on ticks, as in step 2.7. */
     private val syncOnChange: Boolean = true,
+    /** Hello deltas within a contact (ADR-022). Off: every Hello is full, as in step 2.7. */
+    private val helloDeltas: Boolean = true,
 ) {
     init {
         require(radioRangeMeters >= 0) { "radio range must not be negative" }
@@ -196,6 +204,9 @@ class Mobility(
 
     /** links[i][j] for i < j: the link between phones i and j, or null when none exists. */
     private val links = Array(phones.size) { arrayOfNulls<SimLink>(phones.size) }
+
+    /** contacts[i][j] for i < j: phone i's and phone j's [Contact] for their current contact, while it lasts. */
+    private val contacts = Array(phones.size) { arrayOfNulls<Pair<Contact, Contact>>(phones.size) }
 
     /** neighbours[i]: the phones i has an open link to, iterated in index order (design rule 7). */
     private val neighbours = Array(phones.size) { java.util.BitSet(phones.size) }
@@ -278,6 +289,8 @@ class Mobility(
                 val link = links[i][j]
                 if (usable) {
                     if (link == null || !link.isOpen) {
+                        // A new contact (first meeting, or the last link broke): new, empty contacts.
+                        contacts[i][j] = if (helloDeltas) Contact() to Contact() else null
                         links[i][j] = startLink(i, j)
                     } else if (link.isFinished && needsResync(link, i, j, ::holdsUnpromised)) {
                         link.close() // finished, so nothing is queued or in flight
@@ -286,6 +299,7 @@ class Mobility(
                 } else if (link != null) {
                     link.close()
                     links[i][j] = null
+                    contacts[i][j] = null
                     neighbours[i].clear(j)
                     neighbours[j].clear(i)
                 }
@@ -304,6 +318,8 @@ class Mobility(
             scheduler, phones[i], phones[j], latency, faults, observer,
             onLearned = { phone -> learned(if (phone === phones[i]) i else j, via = link) },
             onFinished = { if (followUp[i][j]) queueRestart(i, j) },
+            contactA = contacts[i][j]?.first,
+            contactB = contacts[i][j]?.second,
         )
         return link.also { it.start() }
     }

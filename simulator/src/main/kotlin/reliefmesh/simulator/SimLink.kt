@@ -3,6 +3,7 @@ package reliefmesh.simulator
 import reliefmesh.engine.record.Record
 import reliefmesh.engine.record.RecordCodec
 import reliefmesh.engine.record.RecordId
+import reliefmesh.engine.sync.Contact
 import reliefmesh.engine.sync.SendPriority
 import reliefmesh.engine.sync.SyncMessage
 import reliefmesh.engine.sync.SyncMessageCodec
@@ -45,6 +46,9 @@ fun interface Latency {
  * something new over this link (its replica's change count moved), once its
  * side of the sync is complete, or when the link closes first. [onFinished]
  * is called once, when the sync is over. [Mobility] uses them to pass news on.
+ *
+ * Hello deltas (ADR-022): [contactA] and [contactB] are the two phones'
+ * [Contact]s for the contact this sync belongs to, or null for full Hellos.
  */
 class SimLink(
     private val scheduler: Scheduler,
@@ -55,6 +59,8 @@ class SimLink(
     private val observer: LinkObserver = LinkObserver.NONE,
     private val onLearned: (SimPhone) -> Unit = {},
     private val onFinished: () -> Unit = {},
+    private val contactA: Contact? = null,
+    private val contactB: Contact? = null,
 ) {
     /**
      * One direction of the link. It is the radio's lane for this direction, and
@@ -76,8 +82,8 @@ class SimLink(
     private val toA = Direction(from = b, to = a) { sessionA }
     private val toB = Direction(from = a, to = b) { sessionB }
 
-    private val sessionA: SyncSession = SyncSession(a.replica, a.workers) { bytes, priority -> a.radio.send(toB, bytes, priority) }
-    private val sessionB: SyncSession = SyncSession(b.replica, b.workers) { bytes, priority -> b.radio.send(toA, bytes, priority) }
+    private val sessionA: SyncSession = SyncSession(a.replica, a.workers, contactA) { bytes, priority -> a.radio.send(toB, bytes, priority) }
+    private val sessionB: SyncSession = SyncSession(b.replica, b.workers, contactB) { bytes, priority -> b.radio.send(toA, bytes, priority) }
 
     var isOpen: Boolean = true
         private set
