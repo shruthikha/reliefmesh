@@ -17,9 +17,12 @@ import kotlin.math.ceil
  */
 class MetricsRecorder(private val scheduler: Scheduler, private val phones: List<SimPhone>) : LinkObserver {
     /** One written record and, per phone (by index in [phones]), when it first held it; -1 = not yet. */
-    private class Written(val id: RecordId, val priority: Priority, val atMillis: Long, val arrivals: LongArray)
+    class Written(val id: RecordId, val priority: Priority, val atMillis: Long, val writer: Int, val arrivals: LongArray)
 
     private val written = mutableListOf<Written>()
+
+    /** Every record written so far, in write order. Read only; for diagnostics. */
+    val writes: List<Written> get() = written
     private val byId = HashMap<RecordId, Written>() // looked up only, never iterated (design rule 7)
     private val indexOfNumber = HashMap<Int, Int>().apply { phones.forEachIndexed { i, p -> put(p.number, i) } }
 
@@ -47,8 +50,9 @@ class MetricsRecorder(private val scheduler: Scheduler, private val phones: List
     /** The scenario wrote [record] on [phone], now. */
     fun written(phone: SimPhone, record: Record) {
         val arrivals = LongArray(phones.size) { -1 }
-        arrivals[indexOfNumber.getValue(phone.number)] = scheduler.nowMillis
-        val entry = Written(record.id, record.priority, scheduler.nowMillis, arrivals)
+        val writer = indexOfNumber.getValue(phone.number)
+        arrivals[writer] = scheduler.nowMillis
+        val entry = Written(record.id, record.priority, scheduler.nowMillis, writer, arrivals)
         written += entry
         byId[record.id] = entry
     }

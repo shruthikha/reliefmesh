@@ -14,6 +14,22 @@ import java.io.File
  * thread count; cost.csv holds wall-clock times, which are not.
  */
 fun main(args: Array<String>) {
+    if (args.firstOrNull() == "diagnose") {
+        // DIAGNOSTIC (step 2.8): diagnose <phones> <seedFrom> <seedTo> [break] [resyncMs] <out.csv>
+        val phones = args[1].toInt()
+        val seeds = args[2].toLong()..args[3].toLong()
+        val rate = if (args.size > 5) args[4].toDouble() else 0.0
+        val resync = if (args.size > 6) args[5].toLong() else 10_000
+        val scenarios = seeds.map {
+            if (rate > 0) {
+                Scenario("failures", phones, it, linkBreakRate = rate, outageChance = 0.002, resyncMillis = resync)
+            } else {
+                Scenario("baseline", phones, it, resyncMillis = resync)
+            }
+        }
+        diagnose(scenarios, Runtime.getRuntime().availableProcessors(), File(args.last()))
+        return
+    }
     if (args.firstOrNull() != "bench") {
         println("Usage: bench [--quick] [--threads N] [--out DIR]")
         return

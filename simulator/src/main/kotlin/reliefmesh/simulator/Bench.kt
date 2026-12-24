@@ -42,6 +42,8 @@ data class Scenario(
     val meanNeighbours: Double = 6.0,
     val bytesPerSecond: Long = 100_000,
     val latencyMillis: Long = 20,
+    /** Fallback resync for unpromised records (ADR-015). DIAGNOSTIC knob for step 2.8. */
+    val resyncMillis: Long = 10_000,
 ) {
     /** Side of the square zone, in metres, for the chosen density. */
     val zoneSideMeters: Double get() = sqrt(phones * PI * radioRangeMeters * radioRangeMeters / meanNeighbours)
@@ -72,6 +74,8 @@ object Bench {
         scenario: Scenario,
         workers: Workers = Workers.SEQUENTIAL,
         verifier: RecordVerifier = VerifiedRecordCache(),
+        /** Called once before the run starts, to attach passive probes (diagnostics). */
+        watch: (Scheduler, List<SimPhone>) -> Unit = { _, _ -> },
     ): RunResult {
         val started = System.nanoTime()
         val scheduler = Scheduler()
@@ -108,8 +112,10 @@ object Bench {
             scheduler, phones, Zone(scenario.zoneSideMeters, scenario.zoneSideMeters), scenario.seed,
             scenario.radioRangeMeters, Latency.constant(scenario.latencyMillis),
             faults = faults, outageChancePerStep = scenario.outageChance, outageSteps = 5..30,
+            resyncMillis = scenario.resyncMillis,
             observer = metrics, movement = MovementModel.RANDOM_WAYPOINT,
         )
+        watch(scheduler, phones)
         mobility.start()
         scheduler.at(scenario.failuresUntilMillis) {
             failuresOn = false
