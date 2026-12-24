@@ -105,6 +105,7 @@ on the owner's laptop. Simulator-only changes test in about 1 minute.
 - [ ] Phase 3, weeks 6-8: Android app (Nearby Connections, priority queue, 3 screens)
       Gate: 4 real phones sync with internet off
   - SendQueue is not thread-safe; guard it with a lock on Android.
+  - Check that Nearby Connections delivers a sync's messages in order and without gaps (ADR-007 and ADR-022 depend on it). If it does not, add a fix before relying on delta Hellos.
 - [ ] Phase 4, weeks 9-10: cloud bridge + dashboard (Terraform)
       Gate: an offline edit reaches the dashboard once any phone gets signal
 - [ ] Phase 5, weeks 11-12: benchmarks, demo video, write-up, launch
