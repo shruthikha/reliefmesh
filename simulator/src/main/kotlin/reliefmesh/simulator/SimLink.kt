@@ -184,20 +184,21 @@ class SimLink(
         }
     }
 
-    /** Runs [receive], telling the observer which records were new to [to] and which told it nothing. */
+    /** Runs [receive], telling the observer which records taught [to] something and which told it nothing. */
     private fun deliverObserved(records: List<Record>, to: SimPhone, receive: () -> Unit) {
         val heldBefore = records.map { to.replica[it.id] }
         receive()
-        val newRecords = mutableListOf<RecordId>()
+        val changed = mutableListOf<RecordId>()
         var redundant = 0
         records.forEachIndexed { i, record ->
             val before = heldBefore[i]
-            if (before == null) {
-                if (to.replica[record.id] != null) newRecords += record.id
-            } else if (record.version.newerThan(before.version).isEmpty()) {
-                redundant++
+            val after = to.replica[record.id]
+            when {
+                before == null -> if (after != null) changed += record.id // new to this phone
+                record.version.newerThan(before.version).isEmpty() -> redundant++ // nothing it did not have
+                after != null && after.version.newerThan(before.version).isNotEmpty() -> changed += record.id // a newer edit
             }
         }
-        observer.recordsDelivered(to, newRecords, redundant)
+        observer.recordsDelivered(to, changed, redundant)
     }
 }

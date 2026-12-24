@@ -21,10 +21,11 @@ interface LinkObserver {
     fun linkBroke() {}
 
     /**
-     * [to] processed a Records message. [newRecords] are the ids it did not
-     * hold before; [redundant] counts records that told it nothing new.
+     * [to] processed a Records message. [changed] are the ids it learned
+     * something about: records it did not hold, or newer edits of records it
+     * did. [redundant] counts records that told it nothing new.
      */
-    fun recordsDelivered(to: SimPhone, newRecords: List<RecordId>, redundant: Int) {}
+    fun recordsDelivered(to: SimPhone, changed: List<RecordId>, redundant: Int) {}
 
     companion object {
         /** Watches nothing. */

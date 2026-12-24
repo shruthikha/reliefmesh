@@ -6,16 +6,22 @@ import java.io.File
 /**
  * Entry point.
  *
- *     bench [--quick] [--threads N] [--out DIR]
+ *     bench [--quick] [--threads N] [--out DIR] [--overwrite]
  *
- * runs the benchmark suite (ADR-016) and writes runs.csv, spread.csv and
- * cost.csv to DIR (default docs/bench). runs.csv and spread.csv depend only on
- * the scenarios and seeds, so they are the same on every machine and with any
- * thread count; cost.csv holds wall-clock times, which are not.
+ * runs the benchmark suite (ADR-016, ADR-020) and writes runs.csv, spread.csv
+ * and cost.csv to DIR (default docs/bench/2.8), a row as soon as each run
+ * finishes. It will not replace an existing runs.csv unless --overwrite is
+ * given, so earlier results (docs/bench, step 2.7) are kept. runs.csv and
+ * spread.csv depend only on the scenarios and seeds, so they are the same on
+ * every machine and with any thread count; cost.csv holds wall-clock times,
+ * which are not.
+ *
+ *     diagnose <phones> <seedFrom> <seedTo> [break] [resyncMs] <out.csv>
+ *
+ * takes benchmark runs apart against the contact limit (step 2.8, [diagnose]).
  */
 fun main(args: Array<String>) {
     if (args.firstOrNull() == "diagnose") {
-        // DIAGNOSTIC (step 2.8): diagnose <phones> <seedFrom> <seedTo> [break] [resyncMs] <out.csv>
         val phones = args[1].toInt()
         val seeds = args[2].toLong()..args[3].toLong()
         val rate = if (args.size > 5) args[4].toDouble() else 0.0
@@ -31,41 +37,36 @@ fun main(args: Array<String>) {
         return
     }
     if (args.firstOrNull() != "bench") {
-        println("Usage: bench [--quick] [--threads N] [--out DIR]")
+        println("Usage: bench [--quick] [--threads N] [--out DIR] [--overwrite]")
+        println("       diagnose <phones> <seedFrom> <seedTo> [break] [resyncMs] <out.csv>")
         return
     }
     val quick = "--quick" in args
     val threads = args.valueAfter("--threads")?.toInt() ?: Runtime.getRuntime().availableProcessors()
-    val out = File(args.valueAfter("--out") ?: "docs/bench")
-    out.mkdirs()
+    val out = File(args.valueAfter("--out") ?: "docs/bench/2.8")
+    if (File(out, "runs.csv").exists() && "--overwrite" !in args) {
+        println("${File(out, "runs.csv").path} exists; pass --overwrite to replace it, or --out another directory.")
+        return
+    }
 
     val scenarios = Bench.suite(quick)
     println("Running ${scenarios.size} scenarios on $threads threads, writing to ${out.path}")
-    val runs = mutableListOf(Bench.RUNS_HEADER)
-    val spread = mutableListOf(Bench.SPREAD_HEADER)
-    val cost = mutableListOf(Bench.COST_HEADER)
-
     val pool = if (threads > 1) WorkerPool(threads) else null
     try {
-        scenarios.forEachIndexed { i, scenario ->
-            val result = Bench.run(scenario, pool ?: Workers.SEQUENTIAL)
-            runs += Bench.runsRow(result)
-            spread += Bench.spreadRows(result)
-            cost += Bench.costRow(result, threads)
+        Bench.runSuite(scenarios, pool ?: Workers.SEQUENTIAL, threads, out) { i, result ->
+            val scenario = result.scenario
             val s = result.summary
             println(
                 "[${i + 1}/${scenarios.size}] ${scenario.name} phones=${scenario.phones} seed=${scenario.seed} " +
-                    "break=${scenario.linkBreakRate}: converged ${s.convergenceAfterLastEditMillis?.let { "${it / 1000.0} s after last edit" } ?: "NO"}, " +
+                    "break=${scenario.linkBreakRate} protocol=${scenario.protocol}: " +
+                    "converged ${s.convergenceAfterLastEditMillis?.let { "${it / 1000.0} s after last edit" } ?: "NO"} " +
+                    "(contact limit ${s.contactLimitAfterLastEditMillis?.let { "${it / 1000.0} s" } ?: "never"}), " +
                     "missing ${s.missingAtEnd}, duplicated ${s.duplicated}, wall ${result.wallMillis / 1000.0} s",
             )
         }
     } finally {
         pool?.close()
     }
-
-    File(out, "runs.csv").writeText(runs.joinToString("\n", postfix = "\n"))
-    File(out, "spread.csv").writeText(spread.joinToString("\n", postfix = "\n"))
-    File(out, "cost.csv").writeText(cost.joinToString("\n", postfix = "\n"))
     println("Done.")
 }
 

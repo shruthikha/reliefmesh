@@ -1,6 +1,8 @@
 # ADR-016: Metrics through passive link hooks; CSV first, charts after
 
-Status: Accepted (2026-12-24)
+Status: Accepted (2026-12-24). Updated by ADR-020: every run also reports the
+contact limit and the overhead, SOS priority is measured with matched pairs,
+the workload includes edits, and CSV rows are written as each run finishes.
 
 ## Context
 

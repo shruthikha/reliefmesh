@@ -4,14 +4,18 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 import reliefmesh.engine.record.Location
 import reliefmesh.engine.record.MissingPerson
+import reliefmesh.engine.record.PersonStatus
 import reliefmesh.engine.record.Priority
 import reliefmesh.engine.record.RecordCodec
+import reliefmesh.engine.record.RescueRequest
 import reliefmesh.engine.sync.RecordVerifier
+import java.io.File
 import java.util.Locale
 
-/** Metrics and benchmark runs (ADR-016). */
+/** Metrics and benchmark runs (ADR-016, ADR-020). */
 class BenchTest {
     private val here = Location.ofDegrees(14.5995, 120.9842)
 
@@ -42,7 +46,8 @@ class BenchTest {
 
     @Test
     fun `the arrival table agrees with what every phone holds`() {
-        for (scenario in listOf(small, small.copy(linkBreakRate = 0.2, outageChance = 0.01))) {
+        val busy = small.copy(edits = 8, matchedPairs = 3)
+        for (scenario in listOf(small, small.copy(linkBreakRate = 0.2, outageChance = 0.01), busy, busy.copy(syncOnChange = false))) {
             val result = Bench.run(scenario)
             val s = result.summary
             assertEquals(0, s.bookkeepingErrors, "$scenario")
@@ -122,6 +127,95 @@ class BenchTest {
         assertEquals(23_448L, r.metrics.messagesSent)
         assertEquals(6_112_323L, r.metrics.bytesSent)
         assertEquals(7_048L, r.summary.sosT90Millis)
+    }
+
+    @Test
+    fun `edits and pairs leave the mixed records exactly as they were`() {
+        fun mixed(r: RunResult) = r.metrics.writes
+            .filter { it.kind == MetricsRecorder.Kind.CREATE && it.pair < 0 }
+            .map { Triple(it.atMillis, it.writer, it.priority) }
+        val plain = Bench.run(small)
+        val busy = Bench.run(small.copy(edits = 8, matchedPairs = 3))
+        assertEquals(mixed(plain), mixed(busy))
+        assertEquals(8, busy.summary.edits)
+        assertEquals(3, busy.summary.pairs.pairs)
+        assertEquals(small.records + 2 * 3, busy.summary.records)
+    }
+
+    @Test
+    fun `an edit counts as arrived only when the edit itself has`() {
+        val scheduler = Scheduler()
+        val alice = SimPhone(1, scheduler)
+        val bob = SimPhone(2, scheduler)
+        val metrics = MetricsRecorder(scheduler, listOf(alice, bob))
+        val person = MissingPerson.create(alice.replica.author, "Maria", here)
+        alice.replica.writeLocal(person)
+        metrics.written(alice, person)
+        SimLink(scheduler, alice, bob, Latency.constant(10), observer = metrics).start()
+        scheduler.runUntil(1_000)
+
+        val found = person.withStatus(PersonStatus.FOUND_SAFE, alice.replica.author)
+        alice.replica.writeLocal(found)
+        metrics.written(alice, found, MetricsRecorder.Kind.EDIT)
+        val beforeResync = metrics.summarize()
+        assertEquals(1, beforeResync.missingAtEnd, "Bob holds the record, not the edit")
+        assertEquals(0, beforeResync.bookkeepingErrors)
+        assertEquals(null, beforeResync.convergedMillis)
+
+        SimLink(scheduler, alice, bob, Latency.constant(10), observer = metrics).start()
+        scheduler.runUntil(2_000)
+        val after = metrics.summarize()
+        assertEquals(0, after.missingAtEnd)
+        assertEquals(0, after.bookkeepingErrors)
+        assertEquals(1_020L, after.convergedMillis, "Hello then Records, 10 ms each way")
+        assertEquals(1, after.edits)
+    }
+
+    @Test
+    fun `in a matched pair on one link the SOS arrives first`() {
+        val scheduler = Scheduler()
+        val alice = SimPhone(1, scheduler, Bandwidth.bytesPerSecond(10_000))
+        val bob = SimPhone(2, scheduler, Bandwidth.bytesPerSecond(10_000))
+        val metrics = MetricsRecorder(scheduler, listOf(alice, bob))
+        val normal = MissingPerson.create(alice.replica.author, "Maria", here)
+        alice.replica.writeLocal(normal)
+        metrics.written(alice, normal, pair = 0)
+        val sos = RescueRequest.create(alice.replica.author, here, 3)
+        alice.replica.writeLocal(sos)
+        metrics.written(alice, sos, pair = 0)
+
+        SimLink(scheduler, alice, bob, Latency.constant(10), observer = metrics).start()
+        scheduler.runUntil(5_000)
+
+        val pairs = metrics.summarize().pairs
+        assertEquals(1, pairs.pairs)
+        assertEquals(1, pairs.deliveries, "one pair, one receiving phone")
+        assertEquals(1, pairs.sosFirst)
+        assertTrue(pairs.sosLeadP50Millis!! > 0)
+    }
+
+    @Test
+    fun `every run reports the contact limit, and never beats it`() {
+        for (scenario in listOf(small, small.copy(linkBreakRate = 0.2, outageChance = 0.01, edits = 5))) {
+            val s = Bench.run(scenario).summary
+            val limit = checkNotNull(s.contactLimitAfterLastEditMillis) { "$scenario: no contact limit" }
+            val raw = checkNotNull(s.convergenceAfterLastEditMillis) { "$scenario: did not converge" }
+            assertTrue(limit <= raw, "$scenario: limit $limit, raw $raw")
+            assertEquals(raw - limit, s.overheadMillis)
+            assertTrue(s.overheadP50Millis!! >= 0 && s.overheadP95Millis!! >= s.overheadP50Millis!!)
+        }
+    }
+
+    @Test
+    fun `the suite writes each row as soon as its run is done`(@TempDir dir: File) {
+        val scenarios = listOf(small, small.copy(seed = 4))
+        val linesAfterRun = mutableListOf<Int>()
+        Bench.runSuite(scenarios, reliefmesh.engine.sync.Workers.SEQUENTIAL, 1, dir) { _, _ ->
+            linesAfterRun += File(dir, "runs.csv").readLines().size
+        }
+        assertEquals(listOf(2, 3), linesAfterRun, "header, then one row per finished run")
+        assertEquals(Bench.RUNS_HEADER, File(dir, "runs.csv").readLines().first())
+        assertEquals(3, File(dir, "cost.csv").readLines().size)
     }
 
     @Test
