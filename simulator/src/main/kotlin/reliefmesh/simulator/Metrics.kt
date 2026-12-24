@@ -80,7 +80,14 @@ class MetricsRecorder(private val scheduler: Scheduler, private val phones: List
         arrivals[writer] = scheduler.nowMillis
         val entry = Written(record.id, record, record.priority, kind, pair, scheduler.nowMillis, writer, arrivals)
         written += entry
-        byId.getOrPut(record.id) { mutableListOf() } += entry
+        val entries = byId.getOrPut(record.id) { mutableListOf() }
+        // Earlier writes this write overwrites have arrived here too, even if never delivered:
+        // the phone's copy includes them (merging them in changes nothing).
+        val copy = phone.replica[record.id] ?: record
+        for (earlier in entries) {
+            if (earlier.arrivals[writer] < 0 && includes(copy, earlier)) earlier.arrivals[writer] = scheduler.nowMillis
+        }
+        entries += entry
     }
 
     override fun syncStarted(a: SimPhone, b: SimPhone) {

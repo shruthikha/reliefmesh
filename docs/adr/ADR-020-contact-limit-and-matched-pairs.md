@@ -63,7 +63,13 @@ Option 3. The raw number stays first and visible everywhere.
   right after the write changes nothing in its copy: it has the write or a
   newer one that replaced it (last writer wins). Checking the version vector
   alone is wrong here: an edit replaced by a later one disappears from every
-  version, and the run would never "converge".
+  version, and the run would never "converge". The same rule applies when a
+  phone writes: an earlier edit that the phone's own newer edit replaces
+  counts as arrived there at that moment, though it was never delivered.
+  Until 2026-12-24 only deliveries were checked. A run where that happened
+  reported a bookkeeping error and no convergence, though every phone held
+  the same records (found by a 30-phone test run after ADR-022 changed its
+  timing).
 - **Same mixed records.** Mixed records, edits and pairs each draw from their
   own seeded random numbers, so adding edits or pairs leaves the mixed records,
   their writers and their times exactly as they were (test).

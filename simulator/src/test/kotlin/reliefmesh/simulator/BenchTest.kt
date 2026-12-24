@@ -172,6 +172,33 @@ class BenchTest {
     }
 
     @Test
+    fun `an edit a phone overwrites before it arrives counts as arrived there`() {
+        val scheduler = Scheduler()
+        val alice = SimPhone(1, scheduler)
+        val bob = SimPhone(2, scheduler)
+        val metrics = MetricsRecorder(scheduler, listOf(alice, bob))
+        val person = MissingPerson.create(alice.replica.author, "Maria", here)
+        alice.replica.writeLocal(person)
+        metrics.written(alice, person)
+        SimLink(scheduler, alice, bob, Latency.constant(10), observer = metrics).start()
+        scheduler.runUntil(1_000)
+
+        // Alice edits the status; before that reaches Bob, Bob sets the status himself, later.
+        val byAlice = person.withStatus(PersonStatus.FOUND_INJURED, alice.replica.author)
+        alice.replica.writeLocal(byAlice)
+        metrics.written(alice, byAlice, MetricsRecorder.Kind.EDIT)
+        scheduler.runUntil(1_005)
+        val byBob = checkNotNull(bob.replica[person.id] as MissingPerson).withStatus(PersonStatus.FOUND_SAFE, bob.replica.author)
+        bob.replica.writeLocal(byBob)
+        metrics.written(bob, byBob, MetricsRecorder.Kind.EDIT)
+
+        // Bob's copy already includes Alice's edit (his is newer), so it has arrived there.
+        val s = metrics.summarize()
+        assertEquals(1, s.missingAtEnd, "only Bob's edit is missing, at Alice")
+        assertEquals(0, s.bookkeepingErrors)
+    }
+
+    @Test
     fun `in a matched pair on one link the SOS arrives first`() {
         val scheduler = Scheduler()
         val alice = SimPhone(1, scheduler, Bandwidth.bytesPerSecond(10_000))
