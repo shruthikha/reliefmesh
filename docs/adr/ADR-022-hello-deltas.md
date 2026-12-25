@@ -163,6 +163,9 @@ dots.
       targeted test exists.
 - Each Hello carries 2 to 3 more bytes (the seq), and a phone keeps two Hello
   states per open contact (a few KB).
-- Message count does not change. Messages stay at about 3 times step 2.7.
-  Option 2 of the earlier analysis (a short pause before passing news on)
-  would address that, and is left for real-phone measurements in Phase 3.
+- Message count does not change. Measured over the full step 2.8 suite
+  (median of per-seed ratios, [docs/bench/2.8](../bench/2.8/README.md)),
+  messages are 2.4 times step 2.7 at 100 phones, 4.0 times at 500 and 4.4
+  times at 1,000. Option 2 of the earlier analysis (a short pause before
+  passing news on) would address that, and is left for real-phone
+  measurements in Phase 3.
