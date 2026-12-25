@@ -5,6 +5,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
+import reliefmesh.engine.sync.Contact
 
 /** How one phone moves, one step at a time, using its own seeded random numbers. */
 interface Movement {
@@ -132,6 +133,19 @@ class WaypointWalker(
  * broke before Done. Otherwise the two stores are the same and there is
  * nothing to send.
  *
+ * Sync on change (ADR-019, when [syncOnChange] is on): a phone that learns
+ * something new (a record or an edit, by its own write or over a link) passes
+ * it on at once instead of waiting for the next tick. Each of its other open
+ * links gets a follow-up: a finished link restarts now; a link still syncing
+ * restarts as soon as it finishes. So a link has at most one sync in flight
+ * and one follow-up waiting, however much news arrives meanwhile. The tick
+ * rules above stay, as a safety net.
+ *
+ * Hello deltas (ADR-022, when [helloDeltas] is on): a contact lasts from the
+ * sync that opens a link until the link closes or breaks. Its two phones keep
+ * a [Contact] each for all syncs in it, so follow-up Hellos send only what
+ * changed. A new contact always starts with new, empty ones.
+ *
  * Each phone has its own random numbers, seeded from [seed] and its number,
  * so one phone's walk does not depend on how many numbers another phone drew.
  */
@@ -156,6 +170,10 @@ class Mobility(
     private val observer: LinkObserver = LinkObserver.NONE,
     /** How phones move; the random walk by default (ADR-011), random waypoint for benchmarks (ADR-017). */
     movement: MovementModel = MovementModel.RANDOM_WALK,
+    /** Pass news on at once (ADR-019). Off: resync only on ticks, as in step 2.7. */
+    private val syncOnChange: Boolean = true,
+    /** Hello deltas within a contact (ADR-022). Off: every Hello is full, as in step 2.7. */
+    private val helloDeltas: Boolean = true,
 ) {
     init {
         require(radioRangeMeters >= 0) { "radio range must not be negative" }
@@ -186,6 +204,22 @@ class Mobility(
 
     /** links[i][j] for i < j: the link between phones i and j, or null when none exists. */
     private val links = Array(phones.size) { arrayOfNulls<SimLink>(phones.size) }
+
+    /** contacts[i][j] for i < j: phone i's and phone j's [Contact] for their current contact, while it lasts. */
+    private val contacts = Array(phones.size) { arrayOfNulls<Pair<Contact, Contact>>(phones.size) }
+
+    /** neighbours[i]: the phones i has an open link to, iterated in index order (design rule 7). */
+    private val neighbours = Array(phones.size) { java.util.BitSet(phones.size) }
+
+    /** followUp[i][j] for i < j: one of the two learned something the current sync may not carry. */
+    private val followUp = Array(phones.size) { BooleanArray(phones.size) }
+
+    /** restartQueued[i][j] for i < j: a restart event is already scheduled, so do not schedule another. */
+    private val restartQueued = Array(phones.size) { BooleanArray(phones.size) }
+
+    init {
+        if (syncOnChange) phones.forEachIndexed { i, phone -> phone.onLocalWrite = { learned(i, via = null) } }
+    }
 
     /** Outages from now on; [stopOutages] sets it to zero. */
     private var outageChance = outageChancePerStep
@@ -255,6 +289,8 @@ class Mobility(
                 val link = links[i][j]
                 if (usable) {
                     if (link == null || !link.isOpen) {
+                        // A new contact (first meeting, or the last link broke): new, empty contacts.
+                        contacts[i][j] = if (helloDeltas) Contact() to Contact() else null
                         links[i][j] = startLink(i, j)
                     } else if (link.isFinished && needsResync(link, i, j, ::holdsUnpromised)) {
                         link.close() // finished, so nothing is queued or in flight
@@ -263,6 +299,9 @@ class Mobility(
                 } else if (link != null) {
                     link.close()
                     links[i][j] = null
+                    contacts[i][j] = null
+                    neighbours[i].clear(j)
+                    neighbours[j].clear(i)
                 }
             }
         }
@@ -270,7 +309,58 @@ class Mobility(
 
     private fun startLink(i: Int, j: Int): SimLink {
         syncsStarted++
-        return SimLink(scheduler, phones[i], phones[j], latency, faults, observer).also { it.start() }
+        neighbours[i].set(j)
+        neighbours[j].set(i)
+        // This sync starts from what both phones know now; only news after this needs a follow-up.
+        followUp[i][j] = false
+        lateinit var link: SimLink
+        link = SimLink(
+            scheduler, phones[i], phones[j], latency, faults, observer,
+            onLearned = { phone -> learned(if (phone === phones[i]) i else j, via = link) },
+            onFinished = { if (followUp[i][j]) queueRestart(i, j) },
+            contactA = contacts[i][j]?.first,
+            contactB = contacts[i][j]?.second,
+        )
+        return link.also { it.start() }
+    }
+
+    /**
+     * Phone [p] learned something new, by its own write or over the link [via].
+     * Every other open link of p gets a follow-up (the link it came over does
+     * not: that peer already has it).
+     */
+    private fun learned(p: Int, via: SimLink?) {
+        if (!syncOnChange || !running) return
+        val near = neighbours[p]
+        var q = near.nextSetBit(0)
+        while (q >= 0) {
+            val i = minOf(p, q)
+            val j = maxOf(p, q)
+            val link = links[i][j]
+            if (link != null && link !== via && link.isOpen) {
+                followUp[i][j] = true
+                if (link.isFinished) queueRestart(i, j)
+            }
+            q = near.nextSetBit(q + 1)
+        }
+    }
+
+    /**
+     * Restarts the link between i and j in a separate event at the current
+     * time, not inside the delivery that caused it: no link is re-entered, and
+     * all news learned in the same instant shares one restart.
+     */
+    private fun queueRestart(i: Int, j: Int) {
+        if (restartQueued[i][j]) return
+        restartQueued[i][j] = true
+        scheduler.after(0) {
+            restartQueued[i][j] = false
+            val link = links[i][j]
+            if (running && link != null && link.isOpen && link.isFinished && followUp[i][j]) {
+                link.close() // finished, so nothing is queued or in flight
+                links[i][j] = startLink(i, j)
+            }
+        }
     }
 
     /**

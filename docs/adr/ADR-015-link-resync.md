@@ -1,6 +1,8 @@
 # ADR-015: Resync links that stay in range
 
 Status: Accepted (2026-12-23). Fallback narrowed on 2026-12-24 (see the end).
+Updated by ADR-019: a phone that learns something now resyncs its other links
+at once; the tick rules below stay as a safety net.
 
 ## Context
 

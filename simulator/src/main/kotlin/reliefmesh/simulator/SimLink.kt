@@ -3,6 +3,7 @@ package reliefmesh.simulator
 import reliefmesh.engine.record.Record
 import reliefmesh.engine.record.RecordCodec
 import reliefmesh.engine.record.RecordId
+import reliefmesh.engine.sync.Contact
 import reliefmesh.engine.sync.SendPriority
 import reliefmesh.engine.sync.SyncMessage
 import reliefmesh.engine.sync.SyncMessageCodec
@@ -40,6 +41,14 @@ fun interface Latency {
  * Metrics: an [observer] hears about every sync started, message sent, fault
  * and Records message delivered (ADR-016). It only reads, so it does not
  * change the run.
+ *
+ * Sync on change (ADR-019): [onLearned] is called when a phone learned
+ * something new over this link (its replica's change count moved), once its
+ * side of the sync is complete, or when the link closes first. [onFinished]
+ * is called once, when the sync is over. [Mobility] uses them to pass news on.
+ *
+ * Hello deltas (ADR-022): [contactA] and [contactB] are the two phones'
+ * [Contact]s for the contact this sync belongs to, or null for full Hellos.
  */
 class SimLink(
     private val scheduler: Scheduler,
@@ -48,6 +57,10 @@ class SimLink(
     private val latency: Latency,
     private val faults: LinkFaults = LinkFaults.NONE,
     private val observer: LinkObserver = LinkObserver.NONE,
+    private val onLearned: (SimPhone) -> Unit = {},
+    private val onFinished: () -> Unit = {},
+    private val contactA: Contact? = null,
+    private val contactB: Contact? = null,
 ) {
     /**
      * One direction of the link. It is the radio's lane for this direction, and
@@ -69,8 +82,8 @@ class SimLink(
     private val toA = Direction(from = b, to = a) { sessionA }
     private val toB = Direction(from = a, to = b) { sessionB }
 
-    private val sessionA: SyncSession = SyncSession(a.replica, a.workers) { bytes, priority -> a.radio.send(toB, bytes, priority) }
-    private val sessionB: SyncSession = SyncSession(b.replica, b.workers) { bytes, priority -> b.radio.send(toA, bytes, priority) }
+    private val sessionA: SyncSession = SyncSession(a.replica, a.workers, contactA) { bytes, priority -> a.radio.send(toB, bytes, priority) }
+    private val sessionB: SyncSession = SyncSession(b.replica, b.workers, contactB) { bytes, priority -> b.radio.send(toA, bytes, priority) }
 
     var isOpen: Boolean = true
         private set
@@ -81,6 +94,12 @@ class SimLink(
     /** Virtual time at which [start] was called. */
     var startedAtMillis: Long = -1
         private set
+
+    private var finishReported = false
+
+    /** Phones that learned something over this link and have not passed it on yet. */
+    private var aHasNews = false
+    private var bHasNews = false
 
     /** Starts the sync conversation on both ends. Call once. */
     fun start() {
@@ -96,6 +115,25 @@ class SimLink(
         isOpen = false
         a.radio.forget(toB)
         b.radio.forget(toA)
+        // Cut short before Done: what arrived is held but unpromised. Pass it on now.
+        passOnNews(a)
+        passOnNews(b)
+    }
+
+    /**
+     * Tells [onLearned] that [phone] has news, once. Called when the phone's
+     * side of the sync is complete (it got Done and adopted the peer's summary,
+     * so its next Hellos promise the news and nobody sends it back), or when
+     * the link closes first.
+     */
+    private fun passOnNews(phone: SimPhone) {
+        if (phone === a && aHasNews) {
+            aHasNews = false
+            onLearned(a)
+        } else if (phone === b && bHasNews) {
+            bHasNews = false
+            onLearned(b)
+        }
     }
 
     private fun carry(bytes: ByteArray, priority: SendPriority, lane: Direction, receive: (ByteArray) -> Unit) {
@@ -112,6 +150,7 @@ class SimLink(
         lane.lastArrivalMillis = arrival
         scheduler.at(arrival) {
             if (!isOpen) return@at
+            val changesBefore = lane.to.replica.changeCount
             try {
                 if (records.isNullOrEmpty()) {
                     receive(bytes)
@@ -120,6 +159,16 @@ class SimLink(
                 }
             } catch (e: SyncProtocolException) {
                 close()
+            }
+            // Records accepted before a protocol error are kept, so they are news too.
+            if (lane.to.replica.changeCount != changesBefore) {
+                if (lane.to === a) aHasNews = true else bHasNews = true
+            }
+            val session = if (lane.to === a) sessionA else sessionB
+            if (!isOpen || session.isComplete) passOnNews(lane.to)
+            if (isOpen && !finishReported && isFinished) {
+                finishReported = true
+                onFinished()
             }
         }
     }
@@ -141,20 +190,21 @@ class SimLink(
         }
     }
 
-    /** Runs [receive], telling the observer which records were new to [to] and which told it nothing. */
+    /** Runs [receive], telling the observer which records taught [to] something and which told it nothing. */
     private fun deliverObserved(records: List<Record>, to: SimPhone, receive: () -> Unit) {
         val heldBefore = records.map { to.replica[it.id] }
         receive()
-        val newRecords = mutableListOf<RecordId>()
+        val changed = mutableListOf<RecordId>()
         var redundant = 0
         records.forEachIndexed { i, record ->
             val before = heldBefore[i]
-            if (before == null) {
-                if (to.replica[record.id] != null) newRecords += record.id
-            } else if (record.version.newerThan(before.version).isEmpty()) {
-                redundant++
+            val after = to.replica[record.id]
+            when {
+                before == null -> if (after != null) changed += record.id // new to this phone
+                record.version.newerThan(before.version).isEmpty() -> redundant++ // nothing it did not have
+                after != null && after.version.newerThan(before.version).isNotEmpty() -> changed += record.id // a newer edit
             }
         }
-        observer.recordsDelivered(to, newRecords, redundant)
+        observer.recordsDelivered(to, changed, redundant)
     }
 }

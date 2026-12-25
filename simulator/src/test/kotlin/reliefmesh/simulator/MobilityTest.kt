@@ -227,4 +227,73 @@ class MobilityTest {
         scheduler.runUntil(3_600_000)
         assertTrue(record in bob.ids(), "they never met in an hour")
     }
+
+    /** Five phones in a line, 40 m apart with a 50 m range: each reaches only its neighbours. They never move. */
+    private fun chain(scheduler: Scheduler, syncOnChange: Boolean): Pair<List<SimPhone>, Mobility> {
+        val phones = (1..5).map { SimPhone(it, scheduler) }
+        val mobility = Mobility(
+            scheduler, phones, Zone(1_000.0, 1_000.0), 1, 50.0, Latency.constant(10),
+            minSpeedMetresPerSecond = 0.0, maxSpeedMetresPerSecond = 0.0,
+            resyncMillis = 1_000_000, syncOnChange = syncOnChange,
+        )
+        mobility.start()
+        phones.forEachIndexed { k, phone -> phone.position = Position(100.0 + 40.0 * k, 100.0) }
+        return phones to mobility
+    }
+
+    @Test
+    fun `with sync on change, news crosses a chain at once instead of one hop per tick`() {
+        for (syncOnChange in listOf(true, false)) {
+            val scheduler = Scheduler()
+            val (phones, _) = chain(scheduler, syncOnChange)
+            scheduler.runUntil(2_500) // linked at the 1 s tick; the first syncs are long done
+            val record = RescueRequest.create(phones[0].replica.author, here, 2)
+            phones[0].writeLocal(record)
+
+            scheduler.runUntil(2_900) // before the next tick
+            assertEquals(syncOnChange, record.id in phones[4].ids(), "four hops before the next tick, sync on change = $syncOnChange")
+            scheduler.runUntil(7_500) // the tick rule alone: one hop at each of 3, 4, 5 and 6 s
+            assertTrue(record.id in phones[4].ids(), "sync on change = $syncOnChange")
+        }
+    }
+
+    @Test
+    fun `a link runs at most one sync and one follow-up, however much news arrives`() {
+        val scheduler = Scheduler()
+        val alice = SimPhone(1, scheduler)
+        val bob = SimPhone(2, scheduler)
+        val mobility = Mobility(
+            scheduler, listOf(alice, bob), Zone(1_000.0, 1_000.0), 1, 50.0, Latency.constant(10),
+            minSpeedMetresPerSecond = 0.0, maxSpeedMetresPerSecond = 0.0, resyncMillis = 1_000_000,
+        )
+        mobility.start()
+        alice.position = Position(100.0, 100.0)
+        bob.position = Position(120.0, 100.0)
+        scheduler.runUntil(2_500)
+        val before = mobility.syncsStarted
+
+        // One record: one follow-up. Bob learns it over the link to Alice, and
+        // must not ask to send it back over that same link.
+        val first = RescueRequest.create(alice.replica.author, here, 1)
+        alice.writeLocal(first)
+        scheduler.runUntil(3_500)
+        assertEquals(before + 1, mobility.syncsStarted, "one record, one follow-up")
+        assertTrue(first.id in bob.ids())
+
+        // One record starts a follow-up sync, which takes tens of milliseconds.
+        // Nine more, written while it runs, ask for another follow-up; all nine
+        // share that one (it may find nothing left to send, if the first carried them).
+        val written = mutableListOf<RecordId>()
+        for (k in 0 until 10) {
+            scheduler.at(4_000L + k) {
+                val record = RescueRequest.create(alice.replica.author, here, k + 1)
+                alice.writeLocal(record)
+                written += record.id
+            }
+        }
+        scheduler.runUntil(6_000)
+
+        assertEquals(before + 3, mobility.syncsStarted, "then one follow-up for the next record, one shared by the other nine")
+        assertTrue(bob.ids().containsAll(written))
+    }
 }
