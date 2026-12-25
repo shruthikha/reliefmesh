@@ -94,3 +94,7 @@ Option 3. The raw number stays first and visible everywhere.
 - The gate in CLAUDE.md still speaks of raw convergence. Whether it should
   name the overhead instead is the owner's decision; the numbers for both are
   in every row.
+- Decided 2026-12-25, after the step 2.8 results were in: the target now
+  reads "Overhead above the contact limit is under 2 s in most runs; the raw
+  convergence time is always reported next to it." The raw 30 s target stays
+  listed as not met ([docs/bench/2.8](../bench/2.8/README.md)).
